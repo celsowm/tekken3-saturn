@@ -13,8 +13,13 @@
 #include "saturn/app.h"
 #include "saturn/audio.h"
 #include "saturn/exec.h"
-#ifdef T3_MOVIE_DIAGNOSTICS
+#if defined(T3_MOVIE_DIAGNOSTICS) && !defined(T3_HW_DIAGNOSTICS)
 #include "saturn/hud.h"
+#endif
+#ifdef T3_HW_DIAGNOSTICS
+/* The hardware diagnostic disc: its pages first, and every movie's report on a VDP2 page (hw_diag.c). */
+#include "hw_diag.h"
+#define movie_report t3_hw_diag_movie_report
 #endif
 #include "saturn/input.h"
 #include "saturn/movie.h"
@@ -29,7 +34,7 @@ enum { SCREEN_W = 320, SCREEN_H = 224, FADE_IN_FIELDS = 10, FADE_OUT_FIELDS = 20
 
 static sat_movie_player_t g_player;
 
-#ifdef T3_MOVIE_DIAGNOSTICS
+#if defined(T3_MOVIE_DIAGNOSTICS) && !defined(T3_HW_DIAGNOSTICS)
 static sat_ascii_font_t g_movie_font;
 static sat_hud_t g_movie_hud;
 
@@ -103,7 +108,7 @@ int main(void) {
         char name[10];
         uint8_t skipped = 0;
         ending_name(arg[ARG_PICK0], name);
-#ifdef T3_MOVIE_DIAGNOSTICS
+#if defined(T3_MOVIE_DIAGNOSTICS) || defined(T3_HW_DIAGNOSTICS)
         sat_movie_stats_t movie_stats = {0};
         const sat_result_t movie_status = sat_movie_play(&g_player, volume, block, name, &options,
                                                          &skipped, &movie_stats);
@@ -114,12 +119,22 @@ int main(void) {
         SAT_PANIC_IF_ERROR(sat_exec(volume, "MENU.BIN", arg, BOOT_ARG_BYTES));
         for (;;) {}
     }
+#ifdef T3_HW_DIAGNOSTICS
+    t3_hw_diag_run(volume, block);
+#endif
     /* T3_TEST_SKIP_INTRO (measurement builds): the disc keeps both movies, the cold boot goes to the title. */
     for (unsigned i = 0; !T3_TEST_SKIP_INTRO && i < sizeof kMovies / sizeof kMovies[0]; ++i) {
         sat_cdfs_file_t file;
         uint8_t skipped = 0;
         if (sat_cdfs_lookup(volume, kMovies[i], &file) != SAT_OK) continue;
-#ifdef T3_MOVIE_DIAGNOSTICS
+#if defined(T3_HW_DIAGNOSTICS)
+        /* Every movie plays and reports, whatever the one before it did. */
+        sat_movie_stats_t movie_stats = {0};
+        const sat_result_t movie_status = sat_movie_play(&g_player, volume, block, kMovies[i],
+                                                         &options, &skipped, &movie_stats);
+        movie_report(kMovies[i], movie_status, &movie_stats);
+        continue;
+#elif defined(T3_MOVIE_DIAGNOSTICS)
         sat_movie_stats_t movie_stats = {0};
         const sat_result_t movie_status = sat_movie_play(&g_player, volume, block, kMovies[i],
                                                          &options, &skipped, &movie_stats);

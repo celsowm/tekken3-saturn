@@ -7,12 +7,15 @@ accessibility permission), and copies each new snapshot into --out under the
 step's name. It deletes nothing in Mednafen's folders, and it only types into
 the emulator's window, which it brings forward before each key.
 
-Snapshots work. Key presses have not been seen to reach the game: Return at the
-title did nothing, so check the screenshots before trusting a key step.
+Snapshots work. `key:` presses have not been seen to reach the game (Return at
+the title did nothing): the event is too short for a frame to see it. `start`
+holds Saturn START (Return) for a quarter second through
+mednafen_press_start.swift, which the game does see.
 
 A step is `SECONDS:ACTION[:NAME]`, seconds counted from launch:
   snap:NAME   take a screenshot, kept as NAME.png
   key:NAME    press a key: return, up, down, left, right, space, or a number (key code)
+  start       hold START for 0.25 s
 
     scripts/mednafen_shots.py build/roster/disc/music.cue --out build/mn-shots \\
         --step 9:snap:namco --step 24:key:return --step 26:snap:menu
@@ -59,6 +62,9 @@ def main():
             time.sleep(max(0.0, started + seconds - time.time()))
             if action == 'key':
                 press(KEYS.get(name, name))
+            elif action == 'start':
+                subprocess.run(['swift', str(Path(__file__).with_name('mednafen_press_start.swift')),
+                                str(emulator.pid), '0', '0.25'], check=True)
             elif action == 'snap':
                 before = snaps(args.snaps)
                 press(KEYS['f9'])
