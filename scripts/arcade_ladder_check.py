@@ -41,6 +41,9 @@ def main():
     p.add_argument('--continue-start', type=int,
                    help='field of port 1 START on CONTINUE?: the select screen runs again, then the same fight index')
     p.add_argument('--shots-from', type=int, help='first screenshot field (default: just after the pick)')
+    p.add_argument('--select-after', type=int,
+                   help='field of port 1 START that skips the ranking after the closing screen; the title, ARCADE MODE '
+                        'and the select screen follow, to see which characters the clear unlocked')
     args = p.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     script = args.out / 'ladder.devices'
@@ -48,6 +51,9 @@ def main():
     if args.continue_start:
         # START answers CONTINUE?; the select screen then takes the pick again (START twice, as TO_LADDER does).
         for at in (args.continue_start, args.continue_start + 1700, args.continue_start + 1760):
+            lines += f'{at} 1 buttons=START\n{at + 6} 1 buttons=NONE\n'
+    if args.select_after:
+        for at in (args.select_after, args.select_after + 600, args.select_after + 680):
             lines += f'{at} 1 buttons=START\n{at + 6} 1 buttons=NONE\n'
     if args.challenger:
         # START on port 2, then both picks on the select screen that follows.
