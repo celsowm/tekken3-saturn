@@ -48,5 +48,21 @@ int main(void){
     { uint32_t h=0x811C9DC5u;for(unsigned i=0;i<12;++i)h=(h^v1[i])*0x01000193u;
       for(unsigned i=0;i<4;++i)v1[12+i]=(uint8_t)(h>>(24u-8u*i)); }
     assert(t3_run_records_unpack(v1,sizeof v1,&back) && back.survival_wins==7 && back.attack_seconds==90);
+    /* Version 3: the rows that take a name, and the names round trip; a version 2 record loads without names. */
+    t3_run_records_t n={0};int row=0;
+    (void)t3_run_records_survival_row(&n,9,2,&row);assert(row==0);
+    memcpy(n.survivor_name[0],"ABC",3);
+    (void)t3_run_records_survival_row(&n,12,4,&row);assert(row==0 && !n.survivor_name[0][0] && !memcmp(n.survivor_name[1],"ABC",3));
+    (void)t3_run_records_survival_row(&n,0,4,&row);assert(row==-1);
+    assert(t3_run_records_attack_row(&n,200,1,7,&row) && row==7);
+    memcpy(n.character_name[7],"XYZ",3);
+    assert(!t3_run_records_attack_row(&n,201,1,7,&row) && row==-1 && !memcmp(n.character_name[7],"XYZ",3));
+    assert(t3_run_records_pack(&n,block) && t3_run_records_unpack(block,sizeof block,&back));
+    assert(!memcmp(back.survivor_name[1],"ABC",3) && !memcmp(back.character_name[7],"XYZ",3));
+    uint8_t v2[T3_RUN_RECORDS_V2_BYTES];memcpy(v2,block,sizeof v2);v2[4]=2;
+    { uint32_t h=0x811C9DC5u;for(unsigned i=0;i<12;++i)h=(h^v2[i])*0x01000193u;
+      for(unsigned i=0;i<4;++i)v2[12+i]=(uint8_t)(h>>(24u-8u*i)); }
+    assert(t3_run_records_unpack(v2,sizeof v2,&back) && back.survivor_wins[1]==9 && !back.survivor_name[1][0]);
+    v2[4]=3;assert(!t3_run_records_unpack(v2,sizeof v2,&back));
     return 0;
 }

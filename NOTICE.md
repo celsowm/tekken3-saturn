@@ -59,6 +59,9 @@ implementation of Tekken3Remake.
   its camera reel in `src/game/psx_camera.c` (from
   `tools/research/ogre_scene_sim.py`, `docs/research/code/modes.md` "Ogre scene"
   and `docs/research/code/camera.md` "Camera reels"),
+  the ranking's name entry in `src/game/name_entry.c` (from
+  `tools/research/screens_sim.py` name_init/name_entry and
+  `docs/research/code/modes.md` "Ranking screen"),
   `src/game/psx_effect_pool.c`, `src/game/psx_match_effects.c` and
   `scripts/extract_psx_effect_tables.py` (effect allocation/update ordering,
   power glows/particles, hit spawning and metadata from the same effect

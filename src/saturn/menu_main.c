@@ -30,6 +30,7 @@
 #include "menu_layout.h"
 #include "run_rules.h"
 #include "run_save.h"
+#include "name_entry.h"
 #include "select_grid.h"
 #include "team_fill.h"
 #include "stage_cdda.h"
@@ -709,6 +710,12 @@ static void ending_flow(void) {
     }
 }
 
+/* The ranking row a new record left for the name entry: page 0 (time, row = the character) or 1 (survivors, row =
+ * the index); page -1 for none. */
+static int8_t g_entry_page=-1,g_entry_row=-1;
+static uint8_t g_entry_character;
+static t3_run_records_t g_entry_records;   /* the records with the new row, for the ranking */
+
 /* After a survival loss or the tenth time attack win: the wins or the time, until START. */
 /* Track 6, once the screen's files are read: a data read stops CD audio. */
 static void result_music(void) {
@@ -733,7 +740,12 @@ static void result_flow(void) {
     t3_run_records_t records={0};
     (void)t3_run_save_load(&records,g_save_workspace,sizeof g_save_workspace);
     const unsigned who=g_arg[ARG_PICK0]<T3_RUN_CHARACTERS?g_arg[ARG_PICK0]:0u;
-    const int new_record=survival?t3_run_records_survival_by(&records,g_arg[5],who):t3_run_records_attack_by(&records,seconds,1,who);
+    int row=-1;
+    const int new_record=survival?t3_run_records_survival_row(&records,g_arg[5],who,&row):
+                                  t3_run_records_attack_row(&records,seconds,1,who,&row);
+    /* A row that takes a name opens the ranking on its page with the name entry. */
+    g_entry_page=(int8_t)(row<0?-1:survival?1:0);g_entry_row=(int8_t)row;g_entry_character=(uint8_t)who;
+    g_entry_records=records;
     if(new_record||(survival?g_arg[5]:seconds))(void)t3_run_save_store(&records,g_save_workspace,sizeof g_save_workspace);
     char best[16]={0};
     if(survival) {__builtin_memcpy(best,"BEST 000",9);digits(best+5,records.survival_wins,3);}
@@ -760,17 +772,17 @@ static void result_flow(void) {
  * grouping and the order; the list slides one group down in 24 frames instead of scrolling 12 pixels a frame.
  * START leaves. */
 enum { RANK_ROWS=5,RANK_HOLD=150,RANK_MAX=32,RANK_SLIDE=24 };
-typedef struct {uint8_t id;uint32_t value;} rank_row_t;
+typedef struct {uint8_t id,slot;uint32_t value;} rank_row_t;   /* slot: the survivor index */
 
 static unsigned rank_page(unsigned page,const t3_run_records_t* rec,rank_row_t* rows) {
     unsigned n=0;
     if(page==1) {
-        for(unsigned i=0;i<T3_RUN_SURVIVORS;++i)if(rec->survivor_wins[i])rows[n++]=(rank_row_t){rec->survivor_character[i],rec->survivor_wins[i]};
+        for(unsigned i=0;i<T3_RUN_SURVIVORS;++i)if(rec->survivor_wins[i])rows[n++]=(rank_row_t){rec->survivor_character[i],(uint8_t)i,rec->survivor_wins[i]};
         return n;
     }
     for(unsigned c=0;c<T3_RUN_CHARACTERS;++c) {
         const uint32_t v=page==0?rec->character_seconds[c]:g_unlocks.usage[c];
-        if(c<10u||v)rows[n++]=(rank_row_t){(uint8_t)c,page==0&&!v?0xFFFFFFFFu:v};
+        if(c<10u||v)rows[n++]=(rank_row_t){(uint8_t)c,0,page==0&&!v?0xFFFFFFFFu:v};
     }
     for(unsigned i=1;i<n;++i) {   /* stable insertion sort: seconds ascending, usage descending */
         const rank_row_t r=rows[i];unsigned j=i;
@@ -780,10 +792,103 @@ static unsigned rank_page(unsigned page,const t3_run_records_t* rec,rank_row_t* 
     return n;
 }
 
+/* One group of five rows (and, while `slide` > 0, the group below it sliding out). `mark` is the row index drawn in
+ * the highlight colour, -1 for none; `entry` is that row's name while it is being entered. */
+static void rank_group(unsigned page,const t3_run_records_t* rec,const rank_row_t* rows,unsigned n,unsigned g,int slide,
+                       unsigned usage_total,int mark,const char* entry) {
+    for(unsigned pass=0;pass<2u;++pass) {
+        const unsigned grp=g+pass;
+        if(pass&&!slide)break;
+        for(unsigned k=0;k<RANK_ROWS;++k) {
+            const unsigned i=grp*RANK_ROWS+k;
+            if(i>=n)break;
+            const int y=330+(int)k*22-slide+(pass?(int)(RANK_ROWS*22u):0);
+            if(y<326||y>SCREEN_H-NAME_H)continue;
+            const unsigned colour=(int)i==mark?2u:1u;
+            char line[12]={0};
+            digits(line,i+1u,2);line[2]=0;
+            text(colour,line,36,y);
+            rect((130-NAME_W/2)*2,y,NAME_W*2,NAME_H,CODE_WHITE);
+            draw_name(rows[i].id==T3_LADDER_TRUE_OGRE?T3_LADDER_OGRE:rows[i].id,130,y);
+            /* The entered name: the survivor's, or the character's time record's. */
+            const char* name=(int)i==mark&&entry?entry:page==1?rec->survivor_name[rows[i].slot]:
+                             page==0?rec->character_name[rows[i].id<T3_RUN_CHARACTERS?rows[i].id:0]:0;
+            if(name&&name[0]) {
+                char three[4]={name[0],name[1],name[2],0};
+                text(colour,three,205,y);
+            }
+            if(page==0) {
+                if(rows[i].value==0xFFFFFFFFu)__builtin_memcpy(line,"--:--",6);
+                else {digits(line,(rows[i].value/60u)%100u,2);line[2]=':';digits(line+3,rows[i].value%60u,2);}
+            } else if(page==1) {
+                digits(line,rows[i].value,3);
+            } else {
+                const unsigned tenths=usage_total?(rows[i].value*1000u+usage_total/2u)/usage_total:0u;
+                if(tenths>=1000u){__builtin_memcpy(line,"100%",5);}
+                else {digits(line,tenths/10u,2);line[2]='.';line[3]=(char)('0'+tenths%10u);line[4]='%';line[5]=0;}
+            }
+            text(colour,line,270,y);
+        }
+    }
+}
+
+/* The name entry on the record's page (ranking.ovl FUN_800C3480): left and right move through the 40 symbols (held:
+ * every 4 frames after 20; the original uses the pad's repeat), a face button enters one, `<` steps back, `=` ends.
+ * 3,000 frames, shown in seconds. START takes the character's name. GON unlocks Gon. The name is saved, and 120
+ * frames later the ranking ends. */
+static void rank_entry(unsigned page,t3_run_records_t* rec,const rank_row_t* rows,unsigned n,unsigned usage_total) {
+    pads_t pads;
+    int mark=-1;
+    for(unsigned i=0;i<n;++i)
+        if(page==1?(int)rows[i].slot==g_entry_row:(int)rows[i].id==g_entry_row){mark=(int)i;break;}
+    if(mark<0)return;
+    t3_name_entry_t e;
+    t3_name_entry_init(&e,t3_fighter_name(g_entry_character));
+    int gon=0,done=0;
+    unsigned held=0,after=0;
+    static const char* const titles[2]={"CHARACTER TIME RECORDS","GREATEST SURVIVORS"};
+    for(unsigned f=0,t0=g_now;;f=g_now-t0) {
+        frame_begin(&pads);
+        if(!done) {
+            const uint16_t dir=pads.pad[0].held&(SAT_PAD_LEFT|SAT_PAD_RIGHT);
+            held=dir?held+1u:0u;
+            const int step=!dir||(held!=1u&&(held<20u||(held-20u)%4u))?0:(dir&SAT_PAD_RIGHT)?1:-1;
+            if(pads.pad[0].pressed&SAT_PAD_START){t3_name_entry_default(&e);done=1;}
+            else if(f>=T3_NAME_ENTRY_FRAMES){t3_name_entry_timeout(&e);done=1;}
+            else done=t3_name_entry_step(&e,step,(pads.pad[0].pressed&(SAT_PAD_A|SAT_PAD_B|SAT_PAD_C|SAT_PAD_X|SAT_PAD_Y|SAT_PAD_Z))!=0,&gon);
+            if(e.moved)sfx(SFX_UPDOWN);
+            if(e.pressed)sfx(SFX_CONFIRM);
+            if(done) {
+                char* name=page==1?rec->survivor_name[g_entry_row]:rec->character_name[g_entry_row];
+                for(unsigned k=0;k<T3_RUN_NAME;++k)name[k]=e.name[k];
+                (void)t3_run_save_store(rec,g_save_workspace,sizeof g_save_workspace);
+                if(gon && !(g_unlocks.unlocked&(1u<<T3_UNLOCK_GON))) {
+                    g_unlocks.unlocked|=1u<<T3_UNLOCK_GON;
+                    (void)t3_unlock_save_store(&g_unlocks,g_save_workspace,sizeof g_save_workspace);
+                }
+                after=g_now;
+            }
+        }
+        rect(0,296,SCREEN_W,SCREEN_H-296,CODE_BLACK);
+        text(2,titles[page],MENU_BG_W/2,302);
+        if(!done) {
+            char seconds[4]={0};
+            const unsigned left=(T3_NAME_ENTRY_FRAMES-(f<T3_NAME_ENTRY_FRAMES?f:T3_NAME_ENTRY_FRAMES)+59u)/60u;
+            digits(seconds,left,2);
+            text(0,seconds,330,302);
+        }
+        rank_group(page,rec,rows,n,(unsigned)mark/RANK_ROWS,0,usage_total,mark,e.name);
+        frame_end();
+        if(done && g_now-after>=120u)break;
+    }
+}
+
 static void ranking_flow(void) {
     pads_t pads;
     t3_run_records_t rec={0};
-    (void)t3_run_save_load(&rec,g_save_workspace,sizeof g_save_workspace);
+    /* A new record's ranking shows the records the result just made, saved or not (a missing or full backup). */
+    if(g_entry_page>=0)rec=g_entry_records;
+    else (void)t3_run_save_load(&rec,g_save_workspace,sizeof g_save_workspace);
     unsigned usage_total=0;
     for(unsigned c=0;c<T3_RUN_CHARACTERS;++c)usage_total+=g_unlocks.usage[c];
     SAT_PANIC_IF_ERROR(load_backdrop("TITLEBG.BIN"));
@@ -791,7 +896,13 @@ static void ranking_flow(void) {
     backdrop_show(1);
     fade(0);
     static const char* const titles[3]={"CHARACTER TIME RECORDS","GREATEST SURVIVORS","CHARACTER USAGE"};
-    for(unsigned page=0;page<3u;++page) {
+    if(g_entry_page>=0) {
+        /* A new record: its page, scrolled to its row, takes the name; then the screen ends. */
+        rank_row_t rows[RANK_MAX];
+        const unsigned page=(unsigned)g_entry_page,n=rank_page(page,&rec,rows);
+        rank_entry(page,&rec,rows,n,usage_total);
+        g_entry_page=-1;
+    } else for(unsigned page=0;page<3u;++page) {
         rank_row_t rows[RANK_MAX];
         const unsigned n=rank_page(page,&rec,rows);
         const unsigned groups=(n+RANK_ROWS-1u)/RANK_ROWS;
@@ -802,32 +913,7 @@ static void ranking_flow(void) {
                 text(2,titles[page],MENU_BG_W/2,302);
                 /* Between groups the list slides down by five rows: the group above comes in, the one below leaves. */
                 const int slide=(g+1u<groups&&f<RANK_SLIDE)?(int)(RANK_ROWS*22u)-(int)(f*RANK_ROWS*22u/RANK_SLIDE):0;
-                for(unsigned pass=0;pass<2u;++pass) {
-                    const unsigned grp=g+pass;
-                    if(pass&&!slide)break;
-                    for(unsigned k=0;k<RANK_ROWS;++k) {
-                        const unsigned i=grp*RANK_ROWS+k;
-                        if(i>=n)break;
-                        const int y=330+(int)k*22-slide+(pass?(int)(RANK_ROWS*22u):0);
-                        if(y<326||y>SCREEN_H-NAME_H)continue;
-                        char line[12]={0};
-                        digits(line,i+1u,2);line[2]=0;
-                        text(1,line,36,y);
-                        rect((130-NAME_W/2)*2,y,NAME_W*2,NAME_H,CODE_WHITE);
-                        draw_name(rows[i].id==T3_LADDER_TRUE_OGRE?T3_LADDER_OGRE:rows[i].id,130,y);
-                        if(page==0) {
-                            if(rows[i].value==0xFFFFFFFFu)__builtin_memcpy(line,"--:--",6);
-                            else {digits(line,(rows[i].value/60u)%100u,2);line[2]=':';digits(line+3,rows[i].value%60u,2);}
-                        } else if(page==1) {
-                            digits(line,rows[i].value,3);
-                        } else {
-                            const unsigned tenths=usage_total?(rows[i].value*1000u+usage_total/2u)/usage_total:0u;
-                            if(tenths>=1000u){__builtin_memcpy(line,"100%",5);}
-                            else {digits(line,tenths/10u,2);line[2]='.';line[3]=(char)('0'+tenths%10u);line[4]='%';line[5]=0;}
-                        }
-                        text(0,line,270,y);
-                    }
-                }
+                rank_group(page,&rec,rows,n,g,slide,usage_total,-1,0);
                 frame_end();
                 if(f>20u&&(pads.pad[0].pressed&START_BUTTONS)) {page=3;g=0;break;}
             }
@@ -2102,6 +2188,14 @@ int main(void) {
     }
     unsigned mode=MODE_ARCADE;
     int team_again=0;
+#if defined(T3_RANKING_PROBE)
+    /* Test builds: reaching the title opens a Survival result of T3_RANKING_PROBE wins for the first character, so
+     * the ranking's name entry is seen without playing a run. */
+    if(g_arg[0]!=PHASE_SELECT && g_arg[0]!=PHASE_RESULT && g_arg[0]!=PHASE_ENDING) {
+        g_arg[0]=PHASE_RESULT;g_arg[4]=(uint8_t)((g_arg[4]&~0x0Cu&~(ARG_TEAM|ARG_BALL))|(1u<<2));
+        g_arg[5]=T3_RANKING_PROBE;g_arg[ARG_PICK0]=0;
+    }
+#endif
     if(g_arg[0]==PHASE_RESULT) {
         if((g_arg[4]&(ARG_TEAM|ARG_BALL))==ARG_TEAM) {
             team_again=team_result_flow();

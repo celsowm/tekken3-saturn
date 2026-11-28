@@ -25,7 +25,7 @@ target_sources(tekken3_fight PRIVATE src/game/psx_force_level.c src/game/psx_for
 target_sources(tekken3_fight PRIVATE src/game/psx_ai.c src/game/psx_ai_game.c src/game/ball_rules.c src/game/ball_flow.c src/game/ball_progress.c src/game/ball_hud.c src/game/ball_game.c src/game/ball_backdrop.c src/game/ball_ai.c src/game/ball_pose.c src/game/ball_light.c)
 # Tekken Ball runs once per tick on the Slave; the high Work RAM image has no slack (docs/TEKKEN_BALL_PLAN.md), so it is built for size.
 set_source_files_properties(src/game/ball_rules.c src/game/ball_game.c src/game/ball_flow.c src/game/ball_hud.c src/game/ball_ai.c PROPERTIES COMPILE_OPTIONS "-Os")
-target_sources(tekken3_fight PRIVATE src/game/psx_camera.c src/game/psx_match_camera.c src/game/select_grid.c src/game/run_rules.c src/game/run_records.c
+target_sources(tekken3_fight PRIVATE src/game/psx_camera.c src/game/psx_match_camera.c src/game/select_grid.c src/game/run_rules.c src/game/run_records.c src/game/name_entry.c
     src/game/arcade_ladder.c src/game/unlocks.c)
 target_sources(tekken3_fight PRIVATE src/game/stage_backdrop.c src/game/stage_floor_center.c src/game/stage_rules.c src/game/practice_data.c src/game/practice_dummy.c src/game/practice_menu.c src/game/practice_keys.c src/game/practice_signal.c src/game/practice_guide.c src/game/practice_replay.c src/game/practice_commands.c)
 target_sources(tekken3_fight PRIVATE src/game/tick_clock.c)
@@ -2157,7 +2157,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         endif()
 
         add_executable(tekken3_menu src/saturn/menu_main.c src/saturn/disc.c src/saturn/roster_names.c
-            src/saturn/team_met_save.c src/game/team_fill.c src/game/team_battle.c src/game/select_grid.c src/game/arcade_ladder.c src/game/unlocks.c src/saturn/unlock_save.c src/game/run_records.c src/saturn/run_save.c "${_t3_menu_gen}/menu_layout.h")
+            src/saturn/team_met_save.c src/game/team_fill.c src/game/team_battle.c src/game/select_grid.c src/game/arcade_ladder.c src/game/unlocks.c src/saturn/unlock_save.c src/game/run_records.c src/game/name_entry.c src/saturn/run_save.c "${_t3_menu_gen}/menu_layout.h")
         target_include_directories(tekken3_menu PRIVATE "${_t3_menu_gen}" src/saturn src/game)
         # Experimental Arcade music test (docs/ARCADE_MUSIC_ENGINE.md): the converter's output directory
         # (meta.bin, bank.bin, loads.bin, pages.bin; private, never in Git). L+R+START on the title opens it.
@@ -2320,6 +2320,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     set(T3_FORCE_RESULT_PROBE "" CACHE STRING "Test builds: Tekken Force result flags shown at a cold boot")
     if(T3_FORCE_RESULT_PROBE)
         target_compile_definitions(tekken3_menu PRIVATE T3_FORCE_RESULT_PROBE=${T3_FORCE_RESULT_PROBE})
+    endif()
+    # Test builds: the title opens a Survival result with this many wins, then the ranking's name entry.
+    set(T3_RANKING_PROBE "" CACHE STRING "Test builds: Survival wins of a sample result shown at the title")
+    if(T3_RANKING_PROBE)
+        target_compile_definitions(tekken3_menu PRIVATE T3_RANKING_PROBE=${T3_RANKING_PROBE}u)
     endif()
     option(T3_LADDER_SELFTEST "Test builds: every arcade ladder fight counts as won once round 1 has begun" OFF)
     set(T3_LADDER_SELFTEST_STAGE "0" CACHE STRING "Test builds: the ladder fight (0-9) a new run starts at")
@@ -2621,6 +2626,10 @@ else()
         target_link_libraries(test_run_records PRIVATE tekken3_fight)
         target_compile_options(test_run_records PRIVATE -Wall -Wextra -Werror -UNDEBUG)
         add_test(NAME run_records_pack_and_rules COMMAND test_run_records)
+        add_executable(test_name_entry tests/test_name_entry.c)
+        target_link_libraries(test_name_entry PRIVATE tekken3_fight)
+        target_compile_options(test_name_entry PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+        add_test(NAME ranking_name_entry COMMAND test_name_entry)
         add_executable(test_unlocks tests/test_unlocks.c)
         target_link_libraries(test_unlocks PRIVATE tekken3_fight)
         target_compile_options(test_unlocks PRIVATE -Wall -Wextra -Werror -UNDEBUG)

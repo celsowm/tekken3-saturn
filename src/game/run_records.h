@@ -5,7 +5,9 @@
 #include <stdint.h>
 
 #define T3_RUN_RECORDS_V1_BYTES 16u
-#define T3_RUN_RECORDS_BYTES 84u
+#define T3_RUN_RECORDS_V2_BYTES 84u
+#define T3_RUN_RECORDS_BYTES 184u   /* v3: v2 and the names */
+#define T3_RUN_NAME 3u
 #define T3_RUN_SURVIVORS 10u
 #define T3_RUN_CHARACTERS 22u
 #define T3_RUN_RECORDS_MAX_WINS 255u
@@ -18,6 +20,8 @@ typedef struct {
      * character's fastest Time Attack; 0 wins or 0 seconds = empty. */
     uint8_t survivor_wins[10],survivor_character[10];
     uint16_t character_seconds[22];
+    /* The names entered on the ranking (three symbols); all zero when none was entered. */
+    char survivor_name[10][T3_RUN_NAME],character_name[22][T3_RUN_NAME];
 } t3_run_records_t;
 
 int t3_run_records_pack(const t3_run_records_t* in,uint8_t out[T3_RUN_RECORDS_BYTES]);
@@ -30,4 +34,8 @@ int t3_run_records_attack(t3_run_records_t* records,unsigned seconds,int complet
  * the tenth; a Time Attack time replaces the character's own when faster. */
 int t3_run_records_survival_by(t3_run_records_t* records,unsigned wins,unsigned character);
 int t3_run_records_attack_by(t3_run_records_t* records,unsigned seconds,int completed,unsigned character);
+/* The same again, and *row is the ranking row that takes a name, -1 for none: the survivor index a Survival run
+ * entered at, or the character whose Time Attack record it set. That row's name is cleared. */
+int t3_run_records_survival_row(t3_run_records_t* records,unsigned wins,unsigned character,int* row);
+int t3_run_records_attack_row(t3_run_records_t* records,unsigned seconds,int completed,unsigned character,int* row);
 #endif
