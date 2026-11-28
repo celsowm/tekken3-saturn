@@ -59,6 +59,9 @@ implementation of Tekken3Remake.
   its camera reel in `src/game/psx_camera.c` (from
   `tools/research/ogre_scene_sim.py`, `docs/research/code/modes.md` "Ogre scene"
   and `docs/research/code/camera.md` "Camera reels"),
+  the ranking's headers and turning stage in `src/saturn/menu_main.c` and
+  `scripts/pack_ranking_art.py` (from `docs/research/formats/overlay-images.md` and
+  `docs/research/code/modes.md` "Ranking screen"),
   the ranking's name entry in `src/game/name_entry.c` (from
   `tools/research/screens_sim.py` name_init/name_entry and
   `docs/research/code/modes.md` "Ranking screen"),

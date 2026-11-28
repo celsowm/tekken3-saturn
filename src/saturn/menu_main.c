@@ -31,6 +31,7 @@
 #include "run_rules.h"
 #include "run_save.h"
 #include "name_entry.h"
+#include "stage_format.h"
 #include "select_grid.h"
 #include "team_fill.h"
 #include "stage_cdda.h"
@@ -140,6 +141,7 @@ static void sprite_palette(void) {
 }
 
 static void fade(int level);
+static sat_result_t backdrop_layer(void);
 
 static void init_fonts(void) {
     static const uint8_t codes[FONT_SETS]={CODE_WHITE,CODE_GREY,CODE_GOLD};
@@ -174,20 +176,7 @@ static void init_video(void) {
         g_port_tex[side]=(sat_vdp1_texture_t){(uint16_t)(offset/8u),PORT_STRIDE,MENU_PORT_H,SPR_BANK,1,
                                               SAT_VDP1_TEXTURE_INDEXED8};
     }
-    sat_vdp2_layer_config_default(SAT_VDP2_NBG0,&layer);
-    layer.bitmap=1;
-    layer.bitmap_size=SAT_VDP2_BITMAP_512X512;
-    layer.color_mode=SAT_VDP2_COLOR_MODE_256;
-    layer.palette=BG_BANK;
-    layer.priority=2;
-    layer.transparent=1;
-    for(unsigned i=0;i<4;++i)layer.plane_address[i]=BG_BASE;
-    SAT_PANIC_IF_ERROR(sat_vdp2_layer_configure(&layer));
-    /* 352 baked columns over 704 dots. */
-    layer.priority=2;
-    layer.transparent=1;
-    SAT_PANIC_IF_ERROR(sat_vdp2_layer_configure(&layer));
-    SAT_PANIC_IF_ERROR(sat_vdp2_layer_set_zoom(SAT_VDP2_NBG0,0x20000u,0x10000u));
+    SAT_PANIC_IF_ERROR(backdrop_layer());
     /* The scrolling steel tiles behind the select's frame. */
     sat_vdp2_layer_config_default(SAT_VDP2_NBG1,&layer);
     layer.bitmap=1;
@@ -203,6 +192,22 @@ static void init_video(void) {
     SAT_PANIC_IF_ERROR(sat_vdp2_layer_set_scroll(SAT_VDP2_NBG0,0,0));
     SAT_PANIC_IF_ERROR(sat_vdp2_back_color_set(SAT_COLOR_BLACK));
     SAT_PANIC_IF_ERROR(sat_vdp2_color_offset_enable(LAYERS,SAT_VDP2_COLOR_OFFSET_A));
+}
+
+/* NBG0: the baked 352 x 448 pictures, 352 columns over 704 dots. */
+static sat_result_t backdrop_layer(void) {
+    sat_vdp2_layer_config_t layer;
+    sat_vdp2_layer_config_default(SAT_VDP2_NBG0,&layer);
+    layer.bitmap=1;
+    layer.bitmap_size=SAT_VDP2_BITMAP_512X512;
+    layer.color_mode=SAT_VDP2_COLOR_MODE_256;
+    layer.palette=BG_BANK;
+    layer.priority=2;
+    layer.transparent=1;
+    for(unsigned i=0;i<4;++i)layer.plane_address[i]=BG_BASE;
+    SAT_TRY(sat_vdp2_layer_configure(&layer));
+    SAT_TRY(sat_vdp2_layer_set_zoom(SAT_VDP2_NBG0,0x20000u,0x10000u));
+    return sat_vdp2_layer_set_scroll(SAT_VDP2_NBG0,0,0);
 }
 
 static void fade(int level) {
@@ -792,6 +797,118 @@ static unsigned rank_page(unsigned page,const t3_run_records_t* rec,rank_row_t* 
     return n;
 }
 
+/* The pages' header pictures (ranking.ovl's archive, scripts/pack_ranking_art.py): three 352 x 45 banners, read once
+ * in the dark into the two portrait slots (the portraits are not shown here; the select reloads them), 60 sprite
+ * colours each, drawn 2x across above the rows. Without them, the page title in text. */
+enum { RANK_HEAD_W=352,RANK_HEAD_H=45,RANK_HEAD_COLOURS=60,RANK_HEAD_Y=283,
+       RANK_HEAD_TEXELS=RANK_HEAD_W*RANK_HEAD_H,RANK_HEAD_BLOCK=RANK_HEAD_COLOURS*2+RANK_HEAD_TEXELS };
+/* The ranking's backdrop (ranking.ovl FUN_800C390C, FUN_800C3AAC): the original draws one stage of the cycle 0-12
+ * (skipping 5, 6, 7 and 12) with the camera circling it at radius 5,000, 3 angle units a frame. Here the stage's
+ * panorama (STGnn.BIN, the fight's VDP2 cells) turns on NBG0 at the same rate, 2,048 columns a turn; the floor and
+ * the stage's models are not drawn. Its cells take VDP2 VRAM from 0 (the baked backdrop) and its names bank B1 (the
+ * select's tiles, which the select reloads); its 16 palettes move from colour RAM bank 7 (the sprites') to bank 3.
+ * The cycle position is the total of the usage counts, which grows by one every run. */
+enum { RANK_STAGE_NAMES=0x68000,RANK_STAGE_PAGE=0x4000,RANK_STAGE_BANK=3,
+       RANK_STAGE_ZOOM=0x28000,               /* 2.5: about 50 degrees across 704 dots, rows and columns alike */
+       RANK_STAGE_HORIZON=234,                /* the panorama row at tangent 0 (T3_STAGE_TAN_TOP x 293 rows) */
+       RANK_STAGE_CHUNK=0x8000 };
+static sat_result_t rank_stage_load(unsigned usage_total) {
+    static const uint8_t cycle[9]={0,1,2,3,4,8,9,10,11};
+    const unsigned stage=cycle[usage_total%9u];
+    char name[]="STG00.BIN";
+    name[3]=(char)('0'+stage/10u);name[4]=(char)('0'+stage%10u);
+    SAT_TRY(read_file(name,0,g_io,T3_STAGE_HEAD_BYTES));
+    const uint8_t* head=g_io;
+    #define HEAD_WORD(i) (((uint32_t)head[4*(i)]<<24)|((uint32_t)head[4*(i)+1]<<16)|((uint32_t)head[4*(i)+2]<<8)|head[4*(i)+3])
+    const uint32_t chars=HEAD_WORD(T3_STAGE_WORD_CHARS);
+    if(HEAD_WORD(T3_STAGE_WORD_MAGIC)!=T3_STAGE_MAGIC || HEAD_WORD(T3_STAGE_WORD_VERSION)!=T3_STAGE_CELL_VERSION ||
+       !chars || chars>T3_STAGE_MAX_CHARS)return SAT_ERR_VERSION;
+    const uint16_t back=(uint16_t)HEAD_WORD(T3_STAGE_WORD_BACK);
+    #undef HEAD_WORD
+    SAT_TRY(sat_vdp2_palette_upload((const uint16_t*)(g_io+T3_STAGE_PICTURE_PALETTE_AT),256,RANK_STAGE_BANK*256u));
+    SAT_TRY(sat_vdp2_back_color_set(back));
+    for(uint32_t done=0;done<chars*32u;) {
+        uint32_t part=chars*32u-done;
+        if(part>RANK_STAGE_CHUNK)part=RANK_STAGE_CHUNK;
+        SAT_TRY(read_file(name,T3_STAGE_CHARS_AT+done,g_io,part));
+        SAT_TRY(sat_vdp2_vram_write_words(done/2u,(const uint16_t*)g_io,part/2u));
+        done+=part;
+    }
+    /* The four name pages: cleared (character 0 is transparent), then each row of 256 two-word names cut into its
+     * four 64-name page rows, the palette number moved to bank 3. */
+    __builtin_memset(g_io,0,RANK_STAGE_PAGE);
+    for(unsigned page=0;page<4u;++page)
+        SAT_TRY(sat_vdp2_vram_write_words((RANK_STAGE_NAMES+page*RANK_STAGE_PAGE)/2u,(const uint16_t*)g_io,RANK_STAGE_PAGE/2u));
+    enum { ROW_BYTES=T3_STAGE_PANO_COLUMNS/8u*4u,CELL_ROWS=T3_STAGE_PANO_ROWS/8u };
+    SAT_TRY(read_file(name,T3_STAGE_NAMES_AT,g_io,T3_STAGE_NAMES_BYTES));
+    uint16_t* names=(uint16_t*)g_io;
+    for(unsigned i=0;i<T3_STAGE_NAMES_BYTES/4u;++i) {
+        const unsigned palette=names[2*i]&0x7Fu;
+        if(palette>=T3_STAGE_PALETTE_NUMBER)
+            names[2*i]=(uint16_t)((names[2*i]&~0x7Fu)|(palette-T3_STAGE_PALETTE_NUMBER+RANK_STAGE_BANK*16u));
+    }
+    for(unsigned row=0;row<CELL_ROWS;++row)
+        for(unsigned page=0;page<4u;++page)
+            SAT_TRY(sat_vdp2_vram_write_words((RANK_STAGE_NAMES+page*RANK_STAGE_PAGE+row*(RANK_STAGE_PAGE/64u))/2u,
+                                              names+(row*ROW_BYTES+page*(RANK_STAGE_PAGE/64u))/2u,RANK_STAGE_PAGE/64u/2u));
+    sat_vdp2_layer_config_t layer;
+    sat_vdp2_layer_config_default(SAT_VDP2_NBG0,&layer);
+    layer.pattern_name_words=2;layer.plane_pages_x=2;
+    layer.color_mode=SAT_VDP2_COLOR_MODE_16;
+    layer.char_bank_mask=SAT_VDP2_BANK_A0|SAT_VDP2_BANK_A1;
+    for(unsigned plane=0;plane<4u;++plane)layer.plane_address[plane]=RANK_STAGE_NAMES+(plane&1u)*2u*RANK_STAGE_PAGE;
+    layer.priority=2;layer.transparent=1;
+    SAT_TRY(sat_vdp2_layer_configure(&layer));
+    return sat_vdp2_layer_set_zoom(SAT_VDP2_NBG0,RANK_STAGE_ZOOM,RANK_STAGE_ZOOM);
+}
+
+/* The view `frames` after the ranking began: 3 of 4,096 angle units a frame is 1.5 columns (16.16; the 32-bit wrap
+ * is a whole number of turns), the horizon just under the header. */
+static unsigned g_rank_t0;
+static int g_rank_stage;
+static void rank_stage_turn(void) {
+    if(!g_rank_stage)return;
+    const uint32_t frames=g_now-g_rank_t0;
+    const int32_t x=(int32_t)((frames*(3u*T3_STAGE_PANO_COLUMNS*0x10000u/4096u))&(T3_STAGE_PANO_COLUMNS*0x10000u-1u));
+    const int32_t y=(int32_t)((RANK_STAGE_HORIZON<<16)-(int32_t)(((uint64_t)RANK_HEAD_Y<<32)/RANK_STAGE_ZOOM));
+    (void)sat_vdp2_layer_set_scroll(SAT_VDP2_NBG0,x,y);
+}
+
+static int g_rank_heads;
+static uint8_t g_team_faces_ready;   /* defined with the team faces */
+static int g_spin_loaded,g_small_loaded;   /* defined with Tekken Ball's pictures */
+static void rank_heads_load(void) {
+#if defined(T3_RANKING_ART)
+    _Static_assert(3u*RANK_HEAD_COLOURS<=GLOW_P1-SLOT_A,"the headers' colours fit the portrait slots' codes");
+    _Static_assert(3u*RANK_HEAD_TEXELS<=2u*PORT_BYTES && RANK_HEAD_TEXELS%8u==0u,"the headers fit both portrait slots");
+    g_rank_heads=0;
+    if(g_port_tex[1].srca!=g_port_tex[0].srca+PORT_BYTES/8u)return;   /* the slots must follow each other */
+    if(read_file("RANKHEAD.BIN",0,g_io,3u*RANK_HEAD_BLOCK)!=SAT_OK)return;
+    g_team_faces_ready=0;g_spin_loaded=-1;g_small_loaded=-1;   /* the slots held these */
+    for(unsigned page=0;page<3u;++page) {
+        uint8_t* block=g_io+page*RANK_HEAD_BLOCK;
+        uint8_t* pixels=block+RANK_HEAD_COLOURS*2;
+        const unsigned code=SLOT_A+page*RANK_HEAD_COLOURS;
+        for(unsigned i=0;i<RANK_HEAD_TEXELS;++i)if(pixels[i])pixels[i]=(uint8_t)(pixels[i]+code-1u);
+        uint16_t palette[RANK_HEAD_COLOURS];
+        __builtin_memcpy(palette,block,sizeof palette);
+        if(sat_vdp2_palette_upload(palette,RANK_HEAD_COLOURS,(uint16_t)(SPR_BANK*256u+code))!=SAT_OK ||
+           sat_vdp1_vram_write((uint32_t)g_port_tex[0].srca*8u+page*RANK_HEAD_TEXELS,pixels,RANK_HEAD_TEXELS)!=SAT_OK)return;
+    }
+    g_rank_heads=1;
+#endif
+}
+static void rank_header(unsigned page,const char* title) {
+    rank_stage_turn();
+    if(g_rank_heads) {
+        const sat_vdp1_texture_t head={(uint16_t)(g_port_tex[0].srca+page*RANK_HEAD_TEXELS/8u),RANK_HEAD_W,RANK_HEAD_H,
+                                       SPR_BANK,1,SAT_VDP1_TEXTURE_INDEXED8};
+        (void)sat_draw_sprite_scaled_screen(&head,SCREEN_W/2,RANK_HEAD_Y+RANK_HEAD_H/2,RANK_HEAD_W*2,RANK_HEAD_H,0);   /* centre */
+        return;
+    }
+    text(2,title,MENU_BG_W/2,302);
+}
+
 /* One group of five rows (and, while `slide` > 0, the group below it sliding out). `mark` is the row index drawn in
  * the highlight colour, -1 for none; `entry` is that row's name while it is being entered. */
 static void rank_group(unsigned page,const t3_run_records_t* rec,const rank_row_t* rows,unsigned n,unsigned g,int slide,
@@ -870,7 +987,7 @@ static void rank_entry(unsigned page,t3_run_records_t* rec,const rank_row_t* row
             }
         }
         rect(0,296,SCREEN_W,SCREEN_H-296,CODE_BLACK);
-        text(2,titles[page],MENU_BG_W/2,302);
+        rank_header(page,titles[page]);
         if(!done) {
             char seconds[4]={0};
             const unsigned left=(T3_NAME_ENTRY_FRAMES-(f<T3_NAME_ENTRY_FRAMES?f:T3_NAME_ENTRY_FRAMES)+59u)/60u;
@@ -891,8 +1008,18 @@ static void ranking_flow(void) {
     else (void)t3_run_save_load(&rec,g_save_workspace,sizeof g_save_workspace);
     unsigned usage_total=0;
     for(unsigned c=0;c<T3_RUN_CHARACTERS;++c)usage_total+=g_unlocks.usage[c];
-    SAT_PANIC_IF_ERROR(load_backdrop("TITLEBG.BIN"));
+    /* The result's picture is on screen: the stage's cells go over it in the dark. */
+    fade(-255);
+    {pads_t dark;frame_begin(&dark);frame_end();}
+    backdrop_show(0);
+    g_rank_stage=rank_stage_load(usage_total)==SAT_OK;
+    if(!g_rank_stage) {   /* no stage pack: the title picture */
+        SAT_PANIC_IF_ERROR(backdrop_layer());
+        SAT_PANIC_IF_ERROR(load_backdrop("TITLEBG.BIN"));
+    }
+    g_rank_t0=g_now;
     SAT_PANIC_IF_ERROR(load_names());
+    rank_heads_load();   /* after the names: their upload writes the whole master palette */
     backdrop_show(1);
     fade(0);
     static const char* const titles[3]={"CHARACTER TIME RECORDS","GREATEST SURVIVORS","CHARACTER USAGE"};
@@ -910,7 +1037,7 @@ static void ranking_flow(void) {
             for(unsigned f=0,t0=g_now;f<RANK_HOLD;f=g_now-t0) {
                 frame_begin(&pads);
                 rect(0,296,SCREEN_W,SCREEN_H-296,CODE_BLACK);
-                text(2,titles[page],MENU_BG_W/2,302);
+                rank_header(page,titles[page]);
                 /* Between groups the list slides down by five rows: the group above comes in, the one below leaves. */
                 const int slide=(g+1u<groups&&f<RANK_SLIDE)?(int)(RANK_ROWS*22u)-(int)(f*RANK_ROWS*22u/RANK_SLIDE):0;
                 rank_group(page,&rec,rows,n,g,slide,usage_total,-1,0);
@@ -922,7 +1049,15 @@ static void ranking_flow(void) {
     for(unsigned f=0,t0=g_now;f<FADE_FRAMES;f=g_now-t0) {
         fade(-(int)(f*255/FADE_FRAMES));
         frame_begin(&pads);
+        rank_stage_turn();
         frame_end();
+    }
+    if(g_rank_stage) {   /* the baked pictures again, in the dark */
+        g_rank_stage=0;
+        backdrop_show(0);
+        SAT_PANIC_IF_ERROR(backdrop_layer());
+        SAT_PANIC_IF_ERROR(sat_vdp2_back_color_set(SAT_COLOR_BLACK));
+        SAT_PANIC_IF_ERROR(load_backdrop("TITLEBG.BIN"));
     }
 }
 

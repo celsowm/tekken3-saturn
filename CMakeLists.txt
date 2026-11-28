@@ -1875,6 +1875,19 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
                 "${_t3_menu_gen}/FACES.BIN" "${_t3_menu_gen}/TEAMFACE.BIN"
             DEPENDS "${_t3_menu_gen}/FACES.BIN" "${CMAKE_SOURCE_DIR}/scripts/pack_team_faces.py" VERBATIM)
         list(APPEND _t3_menu_files "${_t3_menu_gen}/TEAMFACE.BIN")
+        # The ranking's page headers, from ranking.ovl (USA record 11), next to the title overlay when it is extracted.
+        get_filename_component(_t3_overlay_dir "${T3_LOCAL_TITLE_OVERLAY}" DIRECTORY)
+        set(T3_LOCAL_RANKING_OVERLAY "${_t3_overlay_dir}/011.bin" CACHE FILEPATH "Private USA ranking.ovl record (headers)")
+        set(_t3_ranking_art OFF)
+        if(T3_LOCAL_RANKING_OVERLAY AND EXISTS "${T3_LOCAL_RANKING_OVERLAY}")
+            add_custom_command(OUTPUT "${_t3_menu_gen}/RANKHEAD.BIN"
+                COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/pack_ranking_art.py"
+                    --ranking "${T3_LOCAL_RANKING_OVERLAY}" --out "${_t3_menu_gen}"
+                DEPENDS "${CMAKE_SOURCE_DIR}/scripts/pack_ranking_art.py" "${CMAKE_SOURCE_DIR}/scripts/pack_menu_art.py"
+                    "${T3_LOCAL_RANKING_OVERLAY}" VERBATIM)
+            list(APPEND _t3_menu_files "${_t3_menu_gen}/RANKHEAD.BIN")
+            set(_t3_ranking_art ON)
+        endif()
         add_custom_command(OUTPUT "${_t3_menu_gen}/MENUSFX.BIN"
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/extract_menu_sfx.py"
                 --exe "${T3_LOCAL_HUD_EXE}" --out "${_t3_menu_gen}/MENUSFX.BIN"
@@ -2158,6 +2171,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
 
         add_executable(tekken3_menu src/saturn/menu_main.c src/saturn/disc.c src/saturn/roster_names.c
             src/saturn/team_met_save.c src/game/team_fill.c src/game/team_battle.c src/game/select_grid.c src/game/arcade_ladder.c src/game/unlocks.c src/saturn/unlock_save.c src/game/run_records.c src/game/name_entry.c src/saturn/run_save.c "${_t3_menu_gen}/menu_layout.h")
+        if(_t3_ranking_art)
+            target_compile_definitions(tekken3_menu PRIVATE T3_RANKING_ART=1)
+        endif()
         target_include_directories(tekken3_menu PRIVATE "${_t3_menu_gen}" src/saturn src/game)
         # Experimental Arcade music test (docs/ARCADE_MUSIC_ENGINE.md): the converter's output directory
         # (meta.bin, bank.bin, loads.bin, pages.bin; private, never in Git). L+R+START on the title opens it.
@@ -2321,9 +2337,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     if(T3_FORCE_RESULT_PROBE)
         target_compile_definitions(tekken3_menu PRIVATE T3_FORCE_RESULT_PROBE=${T3_FORCE_RESULT_PROBE})
     endif()
-    # Test builds: the title opens a Survival result with this many wins, then the ranking's name entry.
+    # Test builds: the title opens a Survival result with this many wins, then the ranking (with the name entry for
+    # a top-ten place; 0 wins shows the three pages).
     set(T3_RANKING_PROBE "" CACHE STRING "Test builds: Survival wins of a sample result shown at the title")
-    if(T3_RANKING_PROBE)
+    if(NOT T3_RANKING_PROBE STREQUAL "")
         target_compile_definitions(tekken3_menu PRIVATE T3_RANKING_PROBE=${T3_RANKING_PROBE}u)
     endif()
     option(T3_LADDER_SELFTEST "Test builds: every arcade ladder fight counts as won once round 1 has begun" OFF)
