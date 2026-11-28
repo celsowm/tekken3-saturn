@@ -732,8 +732,9 @@ static void result_flow(void) {
      * Time Attack result is always a completed run: a loss repeats the stage. */
     t3_run_records_t records={0};
     (void)t3_run_save_load(&records,g_save_workspace,sizeof g_save_workspace);
-    const int new_record=survival?t3_run_records_survival(&records,g_arg[5]):t3_run_records_attack(&records,seconds,1);
-    if(new_record)(void)t3_run_save_store(&records,g_save_workspace,sizeof g_save_workspace);
+    const unsigned who=g_arg[ARG_PICK0]<T3_RUN_CHARACTERS?g_arg[ARG_PICK0]:0u;
+    const int new_record=survival?t3_run_records_survival_by(&records,g_arg[5],who):t3_run_records_attack_by(&records,seconds,1,who);
+    if(new_record||(survival?g_arg[5]:seconds))(void)t3_run_save_store(&records,g_save_workspace,sizeof g_save_workspace);
     char best[16]={0};
     if(survival) {__builtin_memcpy(best,"BEST 000",9);digits(best+5,records.survival_wins,3);}
     else if(records.attack_seconds) {
@@ -749,6 +750,88 @@ static void result_flow(void) {
         if(new_record && ((g_now>>3)&1u))text(2,"NEW RECORD",MENU_BG_W/2,418);
         frame_end();
         if(pads.pad[0].pressed&START_BUTTONS)break;
+    }
+}
+
+
+/* ---- ranking (ranking.ovl, modes.md#ranking-screen) ----
+ * Three pages: each character's fastest Time Attack, the ten longest Survival runs, and character usage. The
+ * original scrolls a long list and holds each group of five rows 150 frames, rank 1-5 last; this keeps the
+ * grouping and the order and swaps the scroll for a cut. START leaves. */
+enum { RANK_ROWS=5,RANK_HOLD=150,RANK_MAX=32 };
+typedef struct {uint8_t id;uint32_t value;} rank_row_t;
+
+static unsigned rank_page(unsigned page,const t3_run_records_t* rec,rank_row_t* rows) {
+    unsigned n=0;
+    if(page==1) {
+        for(unsigned i=0;i<T3_RUN_SURVIVORS;++i)if(rec->survivor_wins[i])rows[n++]=(rank_row_t){rec->survivor_character[i],rec->survivor_wins[i]};
+        return n;
+    }
+    for(unsigned c=0;c<T3_RUN_CHARACTERS;++c) {
+        const uint32_t v=page==0?rec->character_seconds[c]:g_unlocks.usage[c];
+        if(c<10u||v)rows[n++]=(rank_row_t){(uint8_t)c,page==0&&!v?0xFFFFFFFFu:v};
+    }
+    for(unsigned i=1;i<n;++i) {   /* stable insertion sort: seconds ascending, usage descending */
+        const rank_row_t r=rows[i];unsigned j=i;
+        while(j&&(page==0?rows[j-1].value>r.value:rows[j-1].value<r.value)) {rows[j]=rows[j-1];--j;}
+        rows[j]=r;
+    }
+    return n;
+}
+
+static void ranking_flow(void) {
+    pads_t pads;
+    t3_run_records_t rec={0};
+    (void)t3_run_save_load(&rec,g_save_workspace,sizeof g_save_workspace);
+    unsigned usage_total=0;
+    for(unsigned c=0;c<T3_RUN_CHARACTERS;++c)usage_total+=g_unlocks.usage[c];
+    SAT_PANIC_IF_ERROR(load_backdrop("TITLEBG.BIN"));
+    SAT_PANIC_IF_ERROR(load_names());
+    backdrop_show(1);
+    fade(0);
+    static const char* const titles[3]={"CHARACTER TIME RECORDS","GREATEST SURVIVORS","CHARACTER USAGE"};
+    for(unsigned page=0;page<3u;++page) {
+        rank_row_t rows[RANK_MAX];
+        const unsigned n=rank_page(page,&rec,rows);
+        const unsigned groups=(n+RANK_ROWS-1u)/RANK_ROWS;
+        for(unsigned g=groups;g-->0;) {   /* the last group first, ranks 1-5 last */
+            for(unsigned f=0,t0=g_now;f<RANK_HOLD;f=g_now-t0) {
+                frame_begin(&pads);
+                rect(0,296,SCREEN_W,SCREEN_H-296,CODE_BLACK);
+                text(2,titles[page],MENU_BG_W/2,302);
+                for(unsigned k=0;k<RANK_ROWS;++k) {
+                    const unsigned i=g*RANK_ROWS+k;
+                    if(i>=n)break;
+                    const int y=330+(int)k*22;
+                    char line[12]={0};
+                    digits(line,i+1u,2);line[2]=0;
+                    text(1,line,36,y);
+                    rect((130-NAME_W/2)*2,y,NAME_W*2,NAME_H,CODE_WHITE);
+                    draw_name(rows[i].id==T3_LADDER_TRUE_OGRE?T3_LADDER_OGRE:rows[i].id,130,y);
+                    if(page==0) {
+                        if(rows[i].value==0xFFFFFFFFu)__builtin_memcpy(line,"--:--",6);
+                        else {digits(line,(rows[i].value/60u)%100u,2);line[2]=':';digits(line+3,rows[i].value%60u,2);}
+                    } else if(page==1) {
+                        digits(line,rows[i].value,3);
+                    } else {
+                        const unsigned tenths=usage_total?(rows[i].value*1000u+usage_total/2u)/usage_total:0u;
+                        char* o=line;
+                        if(tenths>=1000u){__builtin_memcpy(line,"100%",5);}
+                        else {
+                            digits(o,tenths/10u,2);o[2]='.';o[3]=(char)('0'+tenths%10u);o[4]='%';o[5]=0;
+                        }
+                    }
+                    text(0,line,270,y);
+                }
+                frame_end();
+                if(f>20u&&(pads.pad[0].pressed&START_BUTTONS)) {page=3;g=0;break;}
+            }
+        }
+    }
+    for(unsigned f=0,t0=g_now;f<FADE_FRAMES;f=g_now-t0) {
+        fade(-(int)(f*255/FADE_FRAMES));
+        frame_begin(&pads);
+        frame_end();
     }
 }
 
@@ -2019,10 +2102,10 @@ int main(void) {
             team_again=team_result_flow();
             if(!team_again)text_palettes(0); /* restore title colors overwritten by team faces */
         }
-        else {result_flow();}
+        else {result_flow();ranking_flow();}
         g_arg[0]=0;
     }
-    if(g_arg[0]==PHASE_ENDING) {ending_flow();g_arg[0]=0;}
+    if(g_arg[0]==PHASE_ENDING) {ending_flow();ranking_flow();g_arg[0]=0;}
     if(g_arg[0]!=PHASE_SELECT)g_arg[ARG_LADDER]=0;   /* back at the title: the run is over */
     if(team_again)mode=MODE_TEAM;
     else if(g_arg[0]!=PHASE_SELECT)mode=title_flow();

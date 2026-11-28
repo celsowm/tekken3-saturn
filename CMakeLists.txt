@@ -715,10 +715,16 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
             set(_t3_sfx_voice_inputs "${T3_LOCAL_SFX}/raw/072.bin" "${T3_LOCAL_SFX}/raw/073.bin"
                 "${T3_LOCAL_ACTOR1_VAB}" "${T3_LOCAL_ACTOR1_ARC}")
         endif()
+        # The self-test build has no High WRAM for the CONTINUE?/GAME OVER sounds.
+        if(T3_LADDER_SELFTEST)
+            set(_t3_arcade_sfx_args "")
+        else()
+            set(_t3_arcade_sfx_args --with-arcade)
+        endif()
         add_custom_command(OUTPUT "${_t3_sfx_gen}/SFX.BIN" "${_t3_sfx_gen}/t3_local_sfx.h"
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/extract_psx_sfx.py"
                 --exe "${T3_LOCAL_SFX}/SLUS_004.02" --out "${_t3_sfx_gen}/tables" --generated "${_t3_sfx_gen}"
-                --with-arcade ${_t3_sfx_voice_args}
+                ${_t3_arcade_sfx_args} ${_t3_sfx_voice_args}
             DEPENDS "${CMAKE_SOURCE_DIR}/scripts/extract_psx_sfx.py" "${T3_LOCAL_SFX}/SLUS_004.02"
                 ${_t3_sfx_voice_inputs} VERBATIM)
         target_sources(tekken3_saturn PRIVATE src/saturn/sfx.c "${_t3_sfx_gen}/t3_local_sfx.h")

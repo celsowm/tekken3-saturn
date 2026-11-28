@@ -5,6 +5,12 @@
  * user-supplied static KMD preview, never used for public CI.
  */
 #include <stdint.h>
+/* The CONTINUE?/GAME OVER sounds cost High WRAM the self-test build (extra code) has no room for. */
+#if defined(T3_LADDER_SELFTEST)
+#define ARCADE_SFX(code) ((void)0)
+#else
+#define ARCADE_SFX(code) t3_sfx_play_code(code)
+#endif
 
 #include "practice_data.h"
 #include "practice_menu.h"
@@ -1262,7 +1268,7 @@ static void ladder_step(const sat_pad_state_t* pad0,const sat_pad_state_t* pad1)
     }
     if(g_continue_left) {
         if(pad0->pressed&SAT_PAD_START) {
-            t3_sfx_play_code(0x4CC0);
+            ARCADE_SFX(0x4CC0);
             g_carry[0]=g_carry[1]=g_carry[2]=0;
             g_ladder&=(uint8_t)~LADDER_CARRY;
             g_ladder|=LADDER_RETRY;   /* the original returns to the select screen first */
@@ -1271,7 +1277,7 @@ static void ladder_step(const sat_pad_state_t* pad0,const sat_pad_state_t* pad1)
         unsigned cut=fields;
         if(pad0->pressed&(SAT_PAD_A|SAT_PAD_B|SAT_PAD_C|SAT_PAD_X|SAT_PAD_Y|SAT_PAD_Z))cut+=T3_CONTINUE_DIGIT;
         g_continue_left=g_continue_left>cut?g_continue_left-cut:0u;
-        if(!g_continue_left) {g_game_over_left=T3_GAME_OVER_FIELDS;t3_sfx_play_code(0x86C6);}
+        if(!g_continue_left) {g_game_over_left=T3_GAME_OVER_FIELDS;ARCADE_SFX(0x86C6);}
         return;
     }
 #if defined(T3_LADDER_SELFTEST)
@@ -1310,7 +1316,7 @@ static void ladder_step(const sat_pad_state_t* pad0,const sat_pad_state_t* pad1)
         restart_program(PHASE_SELECT);
     }
     g_continue_left=T3_CONTINUE_FIELDS;
-    t3_sfx_play_code(0x8685);
+    ARCADE_SFX(0x8685);
 }
 
 /* Returns only in the fight phase, with both packs open. */
