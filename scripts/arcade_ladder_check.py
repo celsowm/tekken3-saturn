@@ -44,6 +44,8 @@ def main():
     p.add_argument('--select-after', type=int,
                    help='field of port 1 START that skips the ranking after the closing screen; the title, ARCADE MODE '
                         'and the select screen follow, to see which characters the clear unlocked')
+    p.add_argument('--dump-range', action='append', default=[],
+                   help='ADDRESS:BYTES of guest memory read at the last field (saturn_probe --dump-range)')
     args = p.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     script = args.out / 'ladder.devices'
@@ -73,6 +75,8 @@ def main():
                '--libsaturn', str(args.libsaturn), '--out', str(args.out / 'run'),
                '--frames', str(args.frames), '--timeout', str(args.timeout),
                '--port2', args.port2, '--device-script', str(script)] + shots
+    for spec in args.dump_range:
+        command += ['--dump-range', spec]
     sys.exit(subprocess.run(command).returncode)
 
 

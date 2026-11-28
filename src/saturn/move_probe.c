@@ -313,6 +313,11 @@ sat_result_t t3_move_probe_capture_particles(void) {
 #endif
 
 static unsigned g_start_slot;
+#if defined(T3_OGRE_SCENE)
+/* The Ogre scene (main.c PHASE_OGRE): Ogre's fighter index, 2 when no scene runs. */
+static uint8_t g_scene_ogre=2u;
+volatile int32_t g_t3_scene_failure;   /* the scene step's failure code (psx_match.c), for a RAM dump */
+#endif
 static uint8_t g_segments[2];
 static uint8_t g_move_event_status[2],g_move_extra_kind[2],g_move_extra_damage[2];
 static uint16_t g_move_event_fired[2];
@@ -367,6 +372,9 @@ sat_result_t t3_move_probe_simulation_sync(int full) {
             {&g_owned_config,sizeof(g_owned_config)},
             {&g_practice_state,sizeof(g_practice_state)},
             {&g_active,sizeof(g_active)},{&g_start_slot,sizeof(g_start_slot)},
+#if defined(T3_OGRE_SCENE)
+            {&g_scene_ogre,sizeof(g_scene_ogre)},
+#endif
 #if T3_LOCAL_POSE_CACHE_ENTRIES == 0 && !defined(T3_REFERENCE_TRACE_HIGH)
             {&g_sample_cache,sizeof(g_sample_cache)},
 #elif T3_LOCAL_POSE_CACHE_ENTRIES > 0
@@ -1446,6 +1454,20 @@ sat_result_t t3_move_probe_owned_step(t3_input_t p0,t3_input_t p1,t3_match_t* vi
 #if defined(T3_ENABLE_PSX_OWNED_MATCH)
     if(!g_active || !view)return SAT_ERR_INVALID_ARG;
     g_owned_match.flow.timer_stopped=g_practice_clock||g_ball_on;   /* practice: no round timer, on every step path; Tekken Ball: infinite time (0x800958D4) */
+#if defined(T3_OGRE_SCENE)
+    if(g_scene_ogre<2u) {
+        /* From script frame 10 the boss plays Ogre's slot 0x8B4 and Ogre slot 0x8B3, pose frames 1-256
+         * (modes.md "Ogre scene"); before that both hold the first pose. */
+        const unsigned frame=g_owned_match.ticks++,pose=frame<10u?1u:frame-9u;
+        uint16_t slot[2];
+        slot[g_scene_ogre]=0x8B3u;slot[1u-g_scene_ogre]=0x8B4u;
+        const int stepped=t3_psx_match_scene_step(&g_owned_match,t3_psx_match_bank(&g_owned_config,g_scene_ogre),slot,
+                                                  pose>256u?256u:pose,frame==0u);
+        if(stepped!=1){g_t3_scene_failure=stepped;return SAT_ERR_INVALID_ARG;}
+        (void)p0;(void)p1;
+        goto scene_view;
+    }
+#endif
 #if defined(T3_ENABLE_PSX_COMBAT)
     t3_psx_match_frame_t frame={.frame_counter=g_owned_match.ticks+1u+T3_FRAME_COUNTER_BIAS};
     const t3_input_t pads[2]={p0,p1};
@@ -1559,6 +1581,9 @@ reference_complete:;
         t3_psx_effect_spray(&g_effect_pool,point,0,0x400,0);
     }
 #endif
+#if defined(T3_OGRE_SCENE)
+scene_view:
+#endif
     view->total_ticks=g_owned_match.ticks;
 #if defined(T3_CAPTURE_INPUT_TAPE) && defined(T3_CPU_AI)
     /* The CPU's P2 input of this tick, for a pad replay of the same fight. */
@@ -1606,6 +1631,10 @@ reference_complete:;
     (void)p0;(void)p1;(void)view;return SAT_ERR_INVALID_ARG;
 #endif
 }
+#if defined(T3_OGRE_SCENE)
+void t3_move_probe_set_scene(unsigned ogre) { g_scene_ogre=(uint8_t)(ogre<2u?ogre:2u); }
+unsigned t3_move_probe_scene_frame(void) { return g_owned_match.ticks; }
+#endif
 #if defined(T3_ORIGINAL_HUD) && defined(T3_ENABLE_PSX_OWNED_MATCH)
 void t3_move_probe_hud_bars(t3_psx_hud_bar_t out[2]) {
     if(!out)return;

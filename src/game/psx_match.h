@@ -338,6 +338,9 @@ int t3_psx_match_step_original_in_place(t3_psx_match_t* match,t3_input_t first,t
 int t3_psx_match_camera_round(t3_psx_match_t* match,int first);
 /* A live frame after RoundFlow: CameraDirector, CameraShakeStep, CameraFrame. */
 int t3_psx_match_camera_frame(t3_psx_match_t* match);
+/* The Ogre scene: see psx_match.c. Returns 1, or a negative failure code. */
+int t3_psx_match_scene_step(t3_psx_match_t* match,const t3_divmot_t* bank,const uint16_t slot[2],unsigned frame,int first);
+int t3_psx_match_camera_scene(t3_psx_match_t* match,int first);
 /* A replay frame: `before` holds the fighters captured before the replay
  * renders the frame; `first` on the replay's first frame. */
 void t3_psx_match_camera_capture(const t3_psx_match_t* match,t3_psx_camera_fighter_t before[2]);

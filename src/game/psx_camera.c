@@ -770,22 +770,26 @@ static int32_t stream_start(cam_t* c,const fig_t f[2],int32_t script,int player)
 /* FUN_800666E0 sampling: the next frame scaled by 20/32, weight / 8 in 0..320
  * (320 from the last frame on), H 550. Past the end the game decodes beyond
  * the stream; the last frame is repeated (it only feeds an unused source). */
-static int stream_sample(cam_t* c,const fig_t f[2]) {
+/* The playing stream's next raw frame (eye xyz, target xyz, weight); NULL on bad data. */
+static const int16_t* stream_raw(cam_t* c,const fig_t f[2],int16_t decoded[7]) {
     const t3_psx_camera_streams_t* b=f[c->stream_player].bank_streams;
-    const int16_t* raw;int16_t decoded[7];size_t i;int32_t index=c->stream_frame,w;
+    size_t i;int32_t index=c->stream_frame;
     c->stream_frame=s16(c->stream_frame+1);
     if(!b)return 0;
     for(i=0;i<b->stream_count;i++)if(b->streams[i].offset==((uint32_t)c->stream&0xFFFFu))break;
     if(i==b->stream_count)return 0;
     if(index<0)index=0;
     if(index>=b->streams[i].frames)index=b->streams[i].frames-1;
-    if(b->samples)raw=b->samples[b->streams[i].first+(uint32_t)index];
-    else {
-        if(!t3_psx_camera_decode_compact(b->encoded+b->streams[i].first,
-                b->streams[i].encoded_bytes,(unsigned)index,
-                f[c->stream_player].bank_spline,decoded))return 0;
-        raw=decoded;
-    }
+    if(b->samples)return b->samples[b->streams[i].first+(uint32_t)index];
+    if(!t3_psx_camera_decode_compact(b->encoded+b->streams[i].first,
+            b->streams[i].encoded_bytes,(unsigned)index,
+            f[c->stream_player].bank_spline,decoded))return 0;
+    return decoded;
+}
+static int stream_sample(cam_t* c,const fig_t f[2]) {
+    int16_t decoded[7];size_t i;int32_t w;
+    const int16_t* raw=stream_raw(c,f,decoded);
+    if(!raw)return 0;
     w=div_trunc(raw[6],8);
     if(w<0)w=0;
     else if(w>STREAM_WEIGHT_FULL || c->stream_frames<=c->stream_frame)w=STREAM_WEIGHT_FULL;
@@ -921,6 +925,45 @@ int t3_psx_camera_stream_update(cam_t* c,const tab_t* t,const fig_t f[2],int32_t
                                 const t3_psx_camera_frame_t* fr,int32_t* weight) {
     if(!c || !tables_ok(t) || !f || !fr || !fr->rand || !weight)return 0;
     return stream_step(c,t,f,restart_script,fr,weight);
+}
+
+/* FUN_800673E4(2) and (0): the Ogre scene's reel (camera.md, "Camera reels"): camera id 0x4B of the fighter whose bank
+ * type is 14. A reel sample is the stream frame halved toward zero, weight 0, H 450; each step turns it into source 2,
+ * its eye moved along the view line to keep the framing at the actual H, and makes that the view. */
+enum { REEL_H=0x1C2, REEL_OGRE_ID=0x4B, BANK_OGRE=14 };
+static int reel_sample(cam_t* c,const fig_t f[2]) {
+    int16_t decoded[7];
+    const int16_t* raw=stream_raw(c,f,decoded);
+    if(!raw)return 0;
+    for(int i=0;i<6;i++)c->stream_sample[i]=s16(div_trunc(raw[i],2));
+    c->stream_sample[6]=0;c->stream_sample[7]=REEL_H;
+    return 1;
+}
+int t3_psx_camera_reel(cam_t* c,const tab_t* t,const fig_t f[2],const t3_psx_camera_frame_t* fr) {
+    if(!c || !tables_ok(t) || !f)return -1;
+    if(fr) {
+        const int ogre=f[1].bank_type==BANK_OGRE;
+        int32_t script;
+        /* The scene's CameraReset, FUN_80069388 and FUN_800661C0 come first. */
+        t3_psx_camera_reset(c);init_sources(c,f);init_sources(c,f);
+        c->preset_yaw=0;c->mirror=0;c->side=0;c->stream_rescale=1;
+        c->stream_origin[0]=c->stream_origin[1]=c->stream_origin[2]=0;
+        /* CameraChoose of id 0x4B in Ogre's list: a stream of his bank. */
+        if(!fr->rand || (script=choose(c,t,&f[ogre],REEL_OGRE_ID,0,ogre,fr))>=-1 ||
+           stream_start(c,f,script,ogre)<0)return -1;
+        return reel_sample(c,f)?0:-1;
+    }
+    if(c->stream==-1)return 1;   /* stream scripts are negative; -1 is none */
+    const int16_t* s=c->stream_sample;
+    int32_t eye[3],target[3];
+    for(int i=0;i<3;i++) {
+        target[i]=s[3+i];
+        eye[i]=s16(target[i]+s16(div_trunc((int64_t)(s[i]-target[i])*c->h,REEL_H)));
+    }
+    c->source[T3_PSX_CAMERA_STREAM]=look_source(t,eye,target,c->h,c->source[T3_PSX_CAMERA_STREAM].h);
+    use_source(c,T3_PSX_CAMERA_STREAM);
+    if(c->stream_frame>=c->stream_frames){c->stream=-1;return 1;}
+    return reel_sample(c,f)?0:-1;
 }
 
 /* State IDLE: a starting throw picks its camera. Returns -1 for unported paths. */

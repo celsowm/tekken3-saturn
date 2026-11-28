@@ -922,6 +922,16 @@ static void arcade_advance(int winner) {
 /* A one-player arcade ladder (arcade_ladder.c): g_arcade_stage is the fight index, and the seed, the
  * flags and a carried score travel in the boot argument; the menu picks each opponent from them. */
 static uint8_t g_ladder,g_seed[4],g_carry[3];
+#if defined(T3_OGRE_SCENE)
+#include "saturn/vdp2_color_offset.h"
+/* PHASE_OGRE: the player's character while the scene shows the stage-9 boss in its place, 0xFF otherwise. */
+static uint8_t g_scene_player=0xFFu;
+#define SCENE_ON() (g_scene_player!=0xFFu)
+#define SCENE_PHASE PHASE_OGRE
+#else
+#define SCENE_ON() 0
+#define SCENE_PHASE PHASE_SELECT
+#endif
 static uint8_t g_menu_flags;   /* boot argument flag bits only the menu reads (VS MODE) */
 #if defined(T3_BALL_PROGRAM)
 /* BALL.BIN: Tekken Ball (docs/TEKKEN_BALL_PLAN.md). The ball type rides in the boot argument's stage byte. */
@@ -1187,7 +1197,7 @@ static void restart_program(uint8_t phase) {
 #if defined(T3_BALL_PROGRAM)
     const char* program=phase==PHASE_FIGHT?"BALL.BIN":"MENU.BIN";   /* a Ball match again runs this program */
 #else
-    const char* program=phase==PHASE_FIGHT?"0.BIN":"MENU.BIN";
+    const char* program=phase==PHASE_FIGHT || phase==PHASE_OGRE?"0.BIN":"MENU.BIN";
 #endif
 #if defined(T3_INTRO)
     /* A cold boot shows the opening movie first; a disc without it goes straight to the title. */
@@ -1287,7 +1297,7 @@ static void ladder_step(const sat_pad_state_t* pad0,const sat_pad_state_t* pad1)
     if(!g_game.match_done && (selftest+=fields)>=240u) {
         if(g_arcade_stage==T3_LADDER_FIGHTS-1u && !(g_ladder&LADDER_CARRY)) {
             g_ladder|=LADDER_CARRY;g_carry[0]=1;g_carry[1]=0;g_carry[2]=1;
-            restart_program(PHASE_SELECT);
+            restart_program(SCENE_PHASE);
         }
         g_carry[0]=g_carry[1]=g_carry[2]=0;
         if(++g_arcade_stage>=T3_LADDER_FIGHTS)restart_program(PHASE_ENDING);
@@ -1302,7 +1312,7 @@ static void ladder_step(const sat_pad_state_t* pad0,const sat_pad_state_t* pad1)
             g_ladder|=LADDER_CARRY;
             g_carry[0]=g_game.wins[0];g_carry[1]=g_game.wins[1];
             g_carry[2]=(uint8_t)(g_game.round?g_game.round-1u:0u);
-            restart_program(PHASE_SELECT);
+            restart_program(SCENE_PHASE);
         }
         return;
     }
@@ -1320,6 +1330,15 @@ static void ladder_step(const sat_pad_state_t* pad0,const sat_pad_state_t* pad1)
 }
 
 /* Returns only in the fight phase, with both packs open. */
+/* The previous program's argument, taken once: reading it forgets it (sat_exec_arg). */
+static uint8_t g_boot_arg[SAT_EXEC_ARG_MAX];
+static uint32_t g_boot_arg_bytes;
+static int8_t g_boot_arg_state=-1;   /* -1 not read yet, 0 none, 1 read */
+static uint8_t g_vs_resumed;          /* the menu's VS screen is up and ends before the fight */
+static int boot_arg(void) {
+    if(g_boot_arg_state<0)g_boot_arg_state=(int8_t)(sat_exec_arg(g_boot_arg,sizeof g_boot_arg,&g_boot_arg_bytes)==SAT_OK);
+    return g_boot_arg_state;
+}
 static void enter_fight_phase(void) {
 #if defined(T3_BOOT_FIGHTER_0)
     /* Test builds name a pairing and skip the menus. */
@@ -1334,10 +1353,9 @@ static void enter_fight_phase(void) {
     g_practice=1;t3_practice_menu_reset(&g_pmenu);t3_move_probe_set_practice(1u);
 #endif
 #else
-    uint8_t arg[SAT_EXEC_ARG_MAX];
-    uint32_t arg_bytes=0;
-    const int restarted=sat_exec_arg(arg,sizeof arg,&arg_bytes)==SAT_OK &&
-        (arg_bytes==BOOT_ARG_BYTES || arg_bytes==BOOT_ARG_BYTES+sizeof g_team_handoff);
+    const uint8_t* arg=g_boot_arg;
+    const uint32_t arg_bytes=boot_arg()?g_boot_arg_bytes:0u;
+    const int restarted=arg_bytes==BOOT_ARG_BYTES || arg_bytes==BOOT_ARG_BYTES+sizeof g_team_handoff;
     if(restarted) {
         g_picks[0]=arg[1];g_picks[1]=arg[2];g_arcade_stage=arg[3];g_show_profiler=arg[4]&1u;T3_READ_PRACTICE(arg[4]);
         g_run_mode=(arg[4]>>2)&3u;g_music_off=(arg[4]>>4)&1u;g_menu_flags=arg[4]&0xE0u;g_wins=arg[5];g_run_seconds=(uint16_t)((arg[6]<<8)|arg[7]);
@@ -1352,7 +1370,15 @@ static void enter_fight_phase(void) {
     t3_move_probe_set_ball(1u,g_ball_type);
 #endif
     g_demo=restarted && arg[0]==PHASE_DEMO;
-    if(!restarted || (arg[0]!=PHASE_FIGHT && !g_demo))restart_program(restarted?PHASE_SELECT:PHASE_TITLE);
+#if defined(T3_OGRE_SCENE)
+    if(restarted && arg[0]==PHASE_OGRE) {
+        /* The Ogre scene: the player's fighter becomes the stage-9 boss, Heihachi (Jin for a Heihachi player). */
+        g_scene_player=g_picks[0];
+        g_picks[0]=g_picks[0]==T3_LADDER_HEIHACHI?T3_LADDER_JIN:T3_LADDER_HEIHACHI;
+        t3_move_probe_set_scene(1u);
+    }
+#endif
+    if(!restarted || (arg[0]!=PHASE_FIGHT && !g_demo && !SCENE_ON()))restart_program(restarted?PHASE_SELECT:PHASE_TITLE);
     if((arg[ARG_FLAGS]&(ARG_TEAM|ARG_BALL))==ARG_TEAM && arg_bytes!=BOOT_ARG_BYTES+sizeof g_team_handoff)
         SAT_PANIC_IF_ERROR(SAT_ERR_INVALID_ARG);
     /* Validate the packet before using its fighter IDs. */
@@ -2513,6 +2539,16 @@ extern uint8_t __t3_sdk_hot_start[],__t3_sdk_hot_end[];
 #endif
 
 int main(void) {
+#if defined(T3_STACK_PAINT)
+    {
+        /* Measurement builds: fill the free Master stack below this frame, so a RAM dump shows the
+         * deepest the stack has reached (the first word from the end of .bss that is no longer the pattern). */
+        extern uint8_t _bss_end[]; /* the linker's __bss_end */
+        uint32_t* word=(uint32_t*)(((uintptr_t)_bss_end+3u)&~3u);
+        uint32_t* below=(uint32_t*)__builtin_frame_address(0)-64;
+        while(word<below)*word++=0xA5A5A5A5u;
+    }
+#endif
 #if defined(T3_COLD_LOW_WRAM)
     /* hot_wram.ld moves SDK runtime state out of crt0's cleared ranges. */
     for(uint8_t* byte=__t3_sdk_hot_start;byte<__t3_sdk_hot_end;++byte)*byte=0;
@@ -2537,9 +2573,12 @@ int main(void) {
 #if defined(T3_VS_SCREEN)
     {
         /* The menu only starts this program for a fight, with the screen in VRAM. A cold boot goes
-         * back to the menu from enter_fight_phase. This asks without taking the argument. */
-        uint32_t arg_bytes=0;
-        if(sat_exec_arg(NULL,0,&arg_bytes)==SAT_ERR_CAPACITY)SAT_PANIC_IF_ERROR(t3_vs_screen_resume());
+         * back to the menu from enter_fight_phase. The Ogre scene follows a fight without a VS screen. */
+        if(boot_arg() && g_boot_arg_bytes>0u
+#if defined(T3_OGRE_SCENE)
+           && g_boot_arg[0]!=PHASE_OGRE
+#endif
+          ){SAT_PANIC_IF_ERROR(t3_vs_screen_resume());g_vs_resumed=1;}
     }
 #endif
     t3_perf_init();
@@ -2661,14 +2700,14 @@ int main(void) {
     SAT_PANIC_IF_ERROR(load_fight_stage());
 #endif
     /* The stage takes over the layer and the palette bank once the screen has ended. */
-    SAT_PANIC_IF_ERROR(t3_vs_screen_finish());
+    if(g_vs_resumed)SAT_PANIC_IF_ERROR(t3_vs_screen_finish());
 #if defined(T3_VDP2_FLOOR)
     SAT_PANIC_IF_ERROR(t3_stage_vdp2_init());
 #endif
 #endif
     loading_frame(BOOT_READY, "READY");
     /* A failed start is shown by the report: the fight runs without music. */
-    if(!g_music_off)g_cdda_result=start_fight_music();
+    if(!g_music_off && !SCENE_ON())g_cdda_result=start_fight_music();
 #if defined(T3_SLAVE_SIMULATION)
     for(unsigned stack_byte=0;stack_byte<sizeof(g_t3_simulation_stack);++stack_byte)
         g_t3_simulation_stack[stack_byte]=0xA5u;
@@ -2816,6 +2855,23 @@ int main(void) {
             team_next_bout();
         }
 #endif
+#if defined(T3_OGRE_SCENE)
+        if(SCENE_ON()) {
+            /* Frame 192 starts a fade to white at 4 a frame; the script ends at 256 and holds the white two more
+             * frames. START skips the scene. Then the fight reloads against True Ogre with the score kept. */
+            const unsigned frame=t3_move_probe_scene_frame();
+            const int16_t white=(int16_t)(frame<192u?0:frame>=256u?255:(int)(frame-192u)*4);
+            const sat_vdp2_color_offset_t offset={white,white,white};
+            SAT_PANIC_IF_ERROR(sat_vdp2_color_offset_set(SAT_VDP2_COLOR_OFFSET_A,&offset));
+            SAT_PANIC_IF_ERROR(sat_vdp2_color_offset_enable(SAT_VDP2_LAYER_ALL,SAT_VDP2_COLOR_OFFSET_A));
+            if(frame>=258u || (pad0.pressed&SAT_PAD_START)) {
+                SAT_PANIC_IF_ERROR(sat_vdp2_color_offset_disable(SAT_VDP2_LAYER_ALL));
+                g_picks[0]=g_scene_player;
+                restart_program(PHASE_SELECT);
+            }
+            pad0.pressed=pad1.pressed=0;
+        } else
+#endif
 #if defined(T3_FIGHTER_PACKS) && !defined(T3_BOOT_FIGHTER_0)
         if(g_ladder&LADDER_ON) {
             /* Port 2's player carries the run on: each side reads the other pad. */
@@ -2896,7 +2952,7 @@ int main(void) {
             else
 #endif
             if(!g_music_off)t3_stage_cdda_mix();
-            t3_sfx_round_update();
+            if(!SCENE_ON())t3_sfx_round_update();
             spark_events(events,count);
         }
 #if defined(T3_SLOW_IMAGE_FIELDS)
@@ -3071,7 +3127,7 @@ int main(void) {
 #if defined(T3_FLIPBOOK_BURST)
         SAT_PANIC_IF_ERROR(t3_flipbook_burst_draw());
 #endif
-        if(T3_PERF_MODE!=1)draw_hud();
+        if(T3_PERF_MODE!=1 && !SCENE_ON())draw_hud();
 #if defined(T3_VDP1_COVERAGE_PROBE)
         SAT_PANIC_IF_ERROR(t3_coverage_probe_draw());
 #endif

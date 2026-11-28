@@ -36,6 +36,10 @@ void t3_move_probe_set_practice(uint8_t on);
 /* Tekken Ball (docs/TEKKEN_BALL_PLAN.md): on for the next reset with the ball type (0 beach, 1 gum, 2 iron); the ball of the
  * last submitted image, or 0 when the mode is off. */
 #include "ball_game.h"
+/* The Ogre scene: `ogre` (0/1) is Ogre's fighter, the other the boss; set before the match starts. Each step then
+ * plays the next scene frame instead of the fight. The frame count is the number of scene steps taken. */
+void t3_move_probe_set_scene(unsigned ogre);
+unsigned t3_move_probe_scene_frame(void);
 void t3_move_probe_set_ball(uint8_t on,uint8_t option);
 const t3_ball_view_t* t3_move_probe_ball(void);
 /* For the court's backdrop and the ball's drawing: the camera's view (position, yaw), the executable's sine table (data pointer

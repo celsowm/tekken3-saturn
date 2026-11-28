@@ -22,6 +22,7 @@ enum {
     LADDER_GON=64,         /* the player beat Gon as the CPU opponent: the menu unlocks him */
     LADDER_RETRY=16,       /* CONTINUE? was answered: the select screen runs again, keeping the fight index and the seed */
     PHASE_TITLE='T', PHASE_MENU='M', PHASE_SELECT='S', PHASE_FIGHT='F', PHASE_DEMO='D', PHASE_RESULT='R',
-    PHASE_ENDING='E', PHASE_TEAM_VS='V'
+    PHASE_ENDING='E', PHASE_TEAM_VS='V',
+    PHASE_OGRE='O'         /* the fight program's Ogre scene, then the reload against True Ogre */
 };
 #endif

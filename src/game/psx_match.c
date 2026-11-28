@@ -1648,6 +1648,31 @@ static int replay_render(t3_psx_match_t* n) {
     }
     return 1;
 }
+/* The Ogre scene (arcade.ovl FUN_800B4528, modes.md "Ogre scene"; adapted from the remake's ogre_scene_sim.py): no
+ * simulation runs. Each fighter shows `slot[i]` of `bank` at pose frame `frame` (from 1), both at the origin facing
+ * +x, with transition blending off; then the scene's camera reel. `first` places them and starts the reel.
+ * Returns 1, or a failure: -1 arguments, -2 a slot, -3 placement, -4 the pose, -5 the camera (+10 for fighter 1). */
+int t3_psx_match_scene_step(t3_psx_match_t* n,const t3_divmot_t* bank,const uint16_t slot[2],unsigned frame,int first) {
+    if(!n || !bank || !frame)return -1;
+    for(unsigned i=0;i<2u;++i) {
+        t3_psx_fighter_t* f=&n->fighter[i];t3_move_record_t move;const t3_divmot_t* owner;
+        const int fail=-(int)(10u*i);
+        if(slot[i]>=T3_DIVMOT_MOVE_SLOTS || !t3_move_vm_resolve(bank,n->config->common,slot[i],&move,&owner))return fail-2;
+        f->vm.move=f->vm.root_move=move;f->vm.active_bank=f->vm.root_bank=owner;
+        f->vm.slot=f->vm.root_slot=slot[i];f->vm.pending_valid=0;f->vm.clock.move_changed=0;
+        f->vm.clock.pose_frame=f->vm.clock.root_frame=(int16_t)(frame>move.length?move.length:frame);
+        f->blend.active=0;f->blend.frames=0;f->no_look_at=1;
+        if(first) {
+            const t3_vec3i_t zero={0,0,0};
+            f->ground.anchor=f->ground.root=zero;f->ground.facing=f->ground.heading=0x4000;
+            f->ground.anchor_dirty=0;f->ground.air_phase=0;f->ground.throw_state=0;f->body.active=1;
+        }
+        if(!place(n,f))return fail-3;
+        if(n->config->enable_body && !compose(n,i))return fail-4;
+    }
+    n->flow.blend_hold=0;
+    return t3_psx_match_camera_scene(n,first)?1:-5;
+}
 /* One original step on `n` in place. A failure (0) may leave `n` partly
  * advanced; callers needing the old state step a copy. */
 #if T3_PSX_FIGHTERS>2

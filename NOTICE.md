@@ -55,6 +55,10 @@ implementation of Tekken3Remake.
   True Ogre's sway in `src/game/psx_match.c` (from
   `remake/core/fighter/fighter_animation.gd`, `fighter_hands.gd` and
   `docs/research/formats/animation.md`),
+  the Ogre scene in `src/game/psx_match.c`, `src/game/psx_match_camera.c` and
+  its camera reel in `src/game/psx_camera.c` (from
+  `tools/research/ogre_scene_sim.py`, `docs/research/code/modes.md` "Ogre scene"
+  and `docs/research/code/camera.md` "Camera reels"),
   `src/game/psx_effect_pool.c`, `src/game/psx_match_effects.c` and
   `scripts/extract_psx_effect_tables.py` (effect allocation/update ordering,
   power glows/particles, hit spawning and metadata from the same effect

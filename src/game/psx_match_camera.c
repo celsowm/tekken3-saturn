@@ -161,6 +161,20 @@ int t3_psx_match_camera_frame(t3_psx_match_t* m) {
     return view(m);
 }
 
+/* The Ogre scene's camera: the reel, then the last view it left (the scene ends with the stream). */
+int t3_psx_match_camera_scene(t3_psx_match_t* m,int first) {
+    const t3_psx_fight_camera_config_t* config=m->config->camera;
+    t3_psx_camera_fighter_t f[2];
+    if(!config)return 1;
+    fighters(m,f);
+    if(first) {
+        const t3_psx_camera_frame_t fr=frame_of(m);
+        if(t3_psx_camera_reel(&m->camera.camera,config->tables,f,&fr)<0)return 0;
+    }
+    if(t3_psx_camera_reel(&m->camera.camera,config->tables,f,NULL)<0 || !view(m))return 0;
+    return t3_psx_match_camera_after(m,0);
+}
+
 void t3_psx_match_camera_capture(const t3_psx_match_t* m,t3_psx_camera_fighter_t before[2]) {
     if(m->config->camera)fighters(m,before);
 }

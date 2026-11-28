@@ -221,6 +221,12 @@ int t3_psx_camera_step(t3_psx_camera_t* camera,const t3_psx_camera_tables_t* tab
 int t3_psx_camera_stream_update(t3_psx_camera_t* camera,const t3_psx_camera_tables_t* tables,
     const t3_psx_camera_fighter_t fighters[2],int32_t restart_script,
     const t3_psx_camera_frame_t* frame,int32_t* weight);
+/* The Ogre scene's camera: with `start_frame`, the start (CameraReset, the sources' reset, then reel
+ * FUN_800673E4(2): CameraChoose of camera id 0x4B in the list of the fighter whose bank type is 14, a stream of
+ * his bank); without, a step (FUN_800673E4(0): source 2 becomes the view). Returns 0 while the reel runs, 1 once
+ * it has ended, -1 on bad data. */
+int t3_psx_camera_reel(t3_psx_camera_t* camera,const t3_psx_camera_tables_t* tables,
+                       const t3_psx_camera_fighter_t fighters[2],const t3_psx_camera_frame_t* start_frame);
 /* FUN_80068A44: the loser camera, set up by the round flow at the result
  * before it enters phase LOSER_0/1. `alive`: a time out. */
 int t3_psx_camera_loser_start(t3_psx_camera_t* camera,const t3_psx_camera_tables_t* tables,
