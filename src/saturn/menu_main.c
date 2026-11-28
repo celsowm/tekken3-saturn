@@ -757,8 +757,9 @@ static void result_flow(void) {
 /* ---- ranking (ranking.ovl, modes.md#ranking-screen) ----
  * Three pages: each character's fastest Time Attack, the ten longest Survival runs, and character usage. The
  * original scrolls a long list and holds each group of five rows 150 frames, rank 1-5 last; this keeps the
- * grouping and the order and swaps the scroll for a cut. START leaves. */
-enum { RANK_ROWS=5,RANK_HOLD=150,RANK_MAX=32 };
+ * grouping and the order; the list slides one group down in 24 frames instead of scrolling 12 pixels a frame.
+ * START leaves. */
+enum { RANK_ROWS=5,RANK_HOLD=150,RANK_MAX=32,RANK_SLIDE=24 };
 typedef struct {uint8_t id;uint32_t value;} rank_row_t;
 
 static unsigned rank_page(unsigned page,const t3_run_records_t* rec,rank_row_t* rows) {
@@ -799,29 +800,33 @@ static void ranking_flow(void) {
                 frame_begin(&pads);
                 rect(0,296,SCREEN_W,SCREEN_H-296,CODE_BLACK);
                 text(2,titles[page],MENU_BG_W/2,302);
-                for(unsigned k=0;k<RANK_ROWS;++k) {
-                    const unsigned i=g*RANK_ROWS+k;
-                    if(i>=n)break;
-                    const int y=330+(int)k*22;
-                    char line[12]={0};
-                    digits(line,i+1u,2);line[2]=0;
-                    text(1,line,36,y);
-                    rect((130-NAME_W/2)*2,y,NAME_W*2,NAME_H,CODE_WHITE);
-                    draw_name(rows[i].id==T3_LADDER_TRUE_OGRE?T3_LADDER_OGRE:rows[i].id,130,y);
-                    if(page==0) {
-                        if(rows[i].value==0xFFFFFFFFu)__builtin_memcpy(line,"--:--",6);
-                        else {digits(line,(rows[i].value/60u)%100u,2);line[2]=':';digits(line+3,rows[i].value%60u,2);}
-                    } else if(page==1) {
-                        digits(line,rows[i].value,3);
-                    } else {
-                        const unsigned tenths=usage_total?(rows[i].value*1000u+usage_total/2u)/usage_total:0u;
-                        char* o=line;
-                        if(tenths>=1000u){__builtin_memcpy(line,"100%",5);}
-                        else {
-                            digits(o,tenths/10u,2);o[2]='.';o[3]=(char)('0'+tenths%10u);o[4]='%';o[5]=0;
+                /* Between groups the list slides down by five rows: the group above comes in, the one below leaves. */
+                const int slide=(g+1u<groups&&f<RANK_SLIDE)?(int)(RANK_ROWS*22u)-(int)(f*RANK_ROWS*22u/RANK_SLIDE):0;
+                for(unsigned pass=0;pass<2u;++pass) {
+                    const unsigned grp=g+pass;
+                    if(pass&&!slide)break;
+                    for(unsigned k=0;k<RANK_ROWS;++k) {
+                        const unsigned i=grp*RANK_ROWS+k;
+                        if(i>=n)break;
+                        const int y=330+(int)k*22-slide+(pass?(int)(RANK_ROWS*22u):0);
+                        if(y<326||y>SCREEN_H-NAME_H)continue;
+                        char line[12]={0};
+                        digits(line,i+1u,2);line[2]=0;
+                        text(1,line,36,y);
+                        rect((130-NAME_W/2)*2,y,NAME_W*2,NAME_H,CODE_WHITE);
+                        draw_name(rows[i].id==T3_LADDER_TRUE_OGRE?T3_LADDER_OGRE:rows[i].id,130,y);
+                        if(page==0) {
+                            if(rows[i].value==0xFFFFFFFFu)__builtin_memcpy(line,"--:--",6);
+                            else {digits(line,(rows[i].value/60u)%100u,2);line[2]=':';digits(line+3,rows[i].value%60u,2);}
+                        } else if(page==1) {
+                            digits(line,rows[i].value,3);
+                        } else {
+                            const unsigned tenths=usage_total?(rows[i].value*1000u+usage_total/2u)/usage_total:0u;
+                            if(tenths>=1000u){__builtin_memcpy(line,"100%",5);}
+                            else {digits(line,tenths/10u,2);line[2]='.';line[3]=(char)('0'+tenths%10u);line[4]='%';line[5]=0;}
                         }
+                        text(0,line,270,y);
                     }
-                    text(0,line,270,y);
                 }
                 frame_end();
                 if(f>20u&&(pads.pad[0].pressed&START_BUTTONS)) {page=3;g=0;break;}
