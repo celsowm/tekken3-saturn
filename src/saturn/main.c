@@ -2860,6 +2860,10 @@ int main(void) {
             /* Frame 192 starts a fade to white at 4 a frame; the script ends at 256 and holds the white two more
              * frames. START skips the scene. Then the fight reloads against True Ogre with the score kept. */
             const unsigned frame=t3_move_probe_scene_frame();
+            static uint8_t music_started;
+            if(frame>=2u && !music_started && !g_music_off) {   /* the script's music event at frame 2: track 5 */
+                music_started=1;g_cdda_result=t3_stage_cdda_start(5u);
+            }
             const int16_t white=(int16_t)(frame<192u?0:frame>=256u?255:(int)(frame-192u)*4);
             const sat_vdp2_color_offset_t offset={white,white,white};
             SAT_PANIC_IF_ERROR(sat_vdp2_color_offset_set(SAT_VDP2_COLOR_OFFSET_A,&offset));

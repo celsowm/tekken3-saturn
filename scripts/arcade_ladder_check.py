@@ -46,6 +46,8 @@ def main():
                         'and the select screen follow, to see which characters the clear unlocked')
     p.add_argument('--dump-range', action='append', default=[],
                    help='ADDRESS:BYTES of guest memory read at the last field (saturn_probe --dump-range)')
+    p.add_argument('--capture-audio', action='store_true',
+                   help='keep the SCSP output as run/audio.s16le (private; delete it once read)')
     args = p.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     script = args.out / 'ladder.devices'
@@ -77,6 +79,8 @@ def main():
                '--port2', args.port2, '--device-script', str(script)] + shots
     for spec in args.dump_range:
         command += ['--dump-range', spec]
+    if args.capture_audio:
+        command.append('--capture-audio')
     sys.exit(subprocess.run(command).returncode)
 
 

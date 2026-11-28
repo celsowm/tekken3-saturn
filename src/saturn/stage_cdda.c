@@ -70,6 +70,11 @@ sat_result_t t3_result_cdda_start(void) {return cdda_range(0,0,1);}
 #include "t3_music.h"
 sat_result_t t3_stage_cdda_start(unsigned track) {
     static const struct {uint32_t start,sectors;} themes[]=T3_MUSIC_THEMES;
+#if defined(T3_MUSIC_OGRE_SCENE)
+    /* Track 5, the Ogre scene's music, follows the themes. */
+    static const struct {uint32_t start,sectors;} ogre=T3_MUSIC_OGRE_SCENE;
+    if(track==5u)return cdda_play(T3_SELECT_CDDA_SECTORS+ogre.start,ogre.sectors);
+#endif
     const unsigned theme=track-T3_MUSIC_FIRST_TRACK;
     if(theme>=sizeof themes/sizeof themes[0])return SAT_ERR_INVALID_ARG;
     return cdda_play(T3_SELECT_CDDA_SECTORS+themes[theme].start,themes[theme].sectors);

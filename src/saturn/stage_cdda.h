@@ -3,7 +3,8 @@
 #include <saturn/core.h>
 #include <saturn/cdda.h>
 #if defined(T3_STAGE_CDDA)
-/* `track` is the original's music track, 7..27 for the arranged fighter themes. */
+/* `track` is the original's music track, 7..27 for the arranged fighter themes (5, the Ogre scene, when the theme
+ * table has it). */
 sat_result_t t3_stage_cdda_start(unsigned track);
 #if defined(T3_SELECT_CDDA_SECTORS)
 sat_result_t t3_select_cdda_start(void);
