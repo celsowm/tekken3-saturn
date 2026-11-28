@@ -111,6 +111,43 @@ sat_result_t t3_vs_screen_compose(void* scratch,uint32_t capacity,const uint8_t 
     return SAT_OK;
 }
 
+sat_result_t t3_vs_screen_team(const t3_team_handoff_t* team,const uint8_t* faces,const uint16_t palette[63]) {
+    if(!g_image || !faces || !palette || !t3_team_battle_valid(team,0))return SAT_ERR_INVALID_ARG;
+    uint8_t codes[2][63];
+    for(unsigned dim=0;dim<2;++dim)for(unsigned i=0;i<63;++i) {
+        const unsigned source=palette[i];
+        const int r=(int)(source&31u)>>dim,g=(int)((source>>5)&31u)>>dim,b=(int)((source>>10)&31u)>>dim;
+        unsigned best=1;int error=0x7fffffff;
+        for(unsigned j=1;j<256;++j) {
+            const unsigned c=g_palette[j];
+            const int dr=r-(int)(c&31u),dg=g-(int)((c>>5)&31u),db=b-(int)((c>>10)&31u);
+            const int e=dr*dr+dg*dg+db*db;
+            if(e<error){error=e;best=j;}
+        }
+        codes[dim][i]=(uint8_t)best;
+    }
+    uint8_t* image=(uint8_t*)g_image;
+    for(unsigned side=0;side<2;++side) {
+        const unsigned current=team->index[side],size=team->size[side];
+        unsigned slot=0;
+        for(unsigned n=0;n<size;++n) {
+            const unsigned i=(current+1u+n)%size;
+            if(i==current)continue;
+            unsigned id=team->key[side][i]>>2;
+            if(id==20)id=14; /* True Ogre shares Ogre's small portrait. */
+            if(id>=20)return SAT_ERR_INVALID_ARG;
+            const uint8_t* face=faces+id*32u*54u;
+            const unsigned x=(side?4u:145u)+slot*29u,y=side?315u:148u;
+            for(unsigned py=0;py<38;++py)for(unsigned px=0;px<24;++px) {
+                const unsigned c=face[(py*54u/38u)*32u+px*31u/24u];
+                if(c>=8u && c<71u)image[(y+py)*VS_W+x+px]=codes[i<current][c-8u];
+            }
+            ++slot;
+        }
+    }
+    return SAT_OK;
+}
+
 sat_result_t t3_vs_screen_present(void) {
     SAT_TRY(sat_vdp2_palette_upload(g_palette,256,T3_VS_PALETTE_BANK*256));
     for(unsigned y=0;y<STRIDE;++y) {

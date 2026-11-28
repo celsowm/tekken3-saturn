@@ -50,6 +50,11 @@ BALL_SOUNDS = {
     'serve': 0x4CE8, 'reset': 0x4CE9, 'bounce': 0x4E6E, 'touch': 0x704E, 'set': 0x7082, 'spike': 0x4DAF,
     'guarded': 0x7043, 'weak': 0x4E6D,
 }
+# The arcade run's CONTINUE? and GAME OVER (modes.md, Match flow): system sounds 0x16 (the prompt), 5-12 (digit n=1..8 plays
+# 4+n, FUN_800502D8), 0x17 (game over) and the raw code 0x4CC0 (START continues). Key bank 3, raw codes.
+ARCADE_SOUNDS = {
+    'cont_prompt': 0x8685, 'game_over': 0x86C6, 'cont_start': 0x4CC0,
+}
 USA_EXE_SHA256 = 'fbda8b68e5799dbef4af39a161783bc670c15b0aa0e87dce65e210717da19b8c'
 # g_soundTable at USA 0x80097050, mapped from Rev.1 0x80097474.
 SOUND_TABLE_OFFSET, SOUND_TABLE_COUNT = 0x87850, 212
@@ -161,6 +166,8 @@ def main():
                    help='also write SFX.BIN and t3_local_sfx.h (the Saturn build\'s inputs) here')
     p.add_argument('--with-force', action='store_true',
                    help='also add Tekken Force\'s runner sounds (key bank 3) to SFX.BIN: the Force disc\'s file')
+    p.add_argument('--with-arcade', action='store_true',
+                   help='also add the arcade run\'s CONTINUE? and GAME OVER sounds (raw codes, key bank 3) to SFX.BIN')
     p.add_argument('--with-ball', action='store_true',
                    help='also add Tekken Ball\'s ball sounds (raw codes, key bank 3) to SFX.BIN: the Ball program\'s file')
     p.add_argument('--force', action='store_true',
@@ -199,6 +206,9 @@ def main():
     if args.with_force:
         banks = {1: (vh, d[VB:VB + VAB_BYTES - 0x1220]), 2: (sys_vh, d[SYS_VB:SYS_VB + SYS_BYTES - sys_vh_len])}
         jobs += [(name, *banks[code >> 14], code, 3, 0, code) for name, code in FORCE_SOUNDS.items()]
+    if args.with_arcade:
+        banks = {1: (vh, d[VB:VB + VAB_BYTES - 0x1220]), 2: (sys_vh, d[SYS_VB:SYS_VB + SYS_BYTES - sys_vh_len])}
+        jobs += [(name, *banks[code >> 14], code, 3, 0, code) for name, code in ARCADE_SOUNDS.items()]
     if args.with_ball:
         jobs += [('ball_' + name, vh, d[VB:VB + VAB_BYTES - 0x1220], code, 3, 0, code) for name, code in BALL_SOUNDS.items()]
     return write(args, jobs, 'SFX.BIN', 't3_local_sfx.h', 'T3_LOCAL_SFX_H', 'T3_SFX')

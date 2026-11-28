@@ -5,6 +5,7 @@
  * Noncommercial 1.0.0, NOTICE.md. Required Notice: Copyright (c) 2026 n0madic. */
 #include <stdint.h>
 #include "saturn/core.h"
+#include "team_battle.h"
 
 /* Bank B: the stage picture streams into bank A while this one is up. */
 enum { T3_VS_BITMAP_BASE=0x40000, T3_VS_PALETTE_BANK=7 };
@@ -22,6 +23,9 @@ typedef enum {
  * t3_vs_screen_present; `number` is the caption's number. Touches nothing on screen. */
 sat_result_t t3_vs_screen_compose(void* scratch,uint32_t capacity,const uint8_t picks[2],
                                   t3_vs_kind_t kind,unsigned number);
+/* Add the other team members to the composed picture before it is presented. */
+sat_result_t t3_vs_screen_team(const t3_team_handoff_t* team,const uint8_t* faces,
+                               const uint16_t palette[63]);
 /* MENU.BIN. Writes the composed screen to VRAM and CRAM and shows it. */
 sat_result_t t3_vs_screen_present(void);
 

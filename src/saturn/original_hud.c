@@ -13,7 +13,7 @@
 
 enum { CAP_LEFT=0, CAP_RIGHT, HEALTH, DAMAGE, EMPTY,
        MARK_WON, MARK_EMPTY, DIGIT_FIRST, DIGIT_LAST=18, PLATE, NAME_P1, NAME_P2,
-       GLYPH_FIRST, REPLAY_FIRST=58, PIECES=64, TEXT_PALETTES=9 };
+       GLYPH_FIRST, REPLAY_FIRST=58, TEAM_ICON_FIRST=64, PIECES=66, TEXT_PALETTES=9 };
 /* Immutable descriptors fit the release build's narrow Low WRAM margin.
  * Startup-only upload scratch sits in High WRAM, with its reclaimed pose
  * cache capacity in the opt-in build. The font-2 glyph descriptors and the
@@ -47,13 +47,13 @@ static unsigned g_hud_capacity;
 
 static unsigned u16(const uint8_t* p) {return (unsigned)p[0]|((unsigned)p[1]<<8);}
 
-sat_result_t t3_original_hud_init(void* scratch,unsigned bytes) {
+__attribute__((optimize("Os"))) sat_result_t t3_original_hud_init(void* scratch,unsigned bytes) {
     g_hud_file=scratch;
     g_hud_capacity=bytes;
     sat_cdfs_volume_t* volume;
     sat_cdfs_file_t file;
     SAT_TRY(t3_disc_volume(&volume));
-    SAT_TRY(sat_cdfs_lookup(volume,"HUD.BIN",&file));
+    SAT_TRY(sat_cdfs_lookup(volume,"TEAMHUD.BIN",&file));
     if(file.size<12 || file.size>g_hud_capacity)return SAT_ERR_VERSION;
     uint32_t read=0;
     const sat_result_t st=sat_cdfs_read_at(volume,&file,0,g_hud_file,file.size,&read);
@@ -180,7 +180,7 @@ sat_result_t t3_original_hud_text(const char* text,unsigned colour,unsigned font
     static const char GLYPH_CHARS[]="ABCDEFGHIJKLMNOPRSTUWXY!.?123456789V";
     static const char REPLAY_CHARS[]="REPLAY";
     _Static_assert(sizeof GLYPH_CHARS-1==REPLAY_FIRST-GLYPH_FIRST,"font 2 glyph order");
-    _Static_assert(sizeof REPLAY_CHARS-1==PIECES-REPLAY_FIRST,"font 1 glyph order");
+    _Static_assert(sizeof REPLAY_CHARS-1==TEAM_ICON_FIRST-REPLAY_FIRST,"font 1 glyph order");
     static const uint8_t COLOUR_SLOT[10]={9u,0u,1u,2u,3u,4u,5u,9u,6u,7u};
     if(!text || (font!=1u && font!=2u) || colour>9u)return SAT_ERR_INVALID_ARG;
     const unsigned slot=font==1u?(colour==7u?8u:9u):COLOUR_SLOT[colour];
@@ -248,4 +248,16 @@ sat_result_t t3_original_hud_occlude_particles(void) {
     SAT_TRY(occlude_rect(p2_plate,27,p2_plate+30-1,27+5-1));
     return occlude_rect(p2_name,23,p2_name+28-1,23+8-1);
 }
+
 #endif
+
+__attribute__((optimize("Os"))) sat_result_t t3_original_hud_team(unsigned side,unsigned current,unsigned size) {
+    if(side>1u || !size || size>8u || current>=size)return SAT_ERR_INVALID_ARG;
+    for(unsigned i=0;i<size;++i) {
+        const int x=t3_original_hud_x(side?202+9*(int)i:156-9*(int)i);
+        const sat_scaled_sprite_cmd_t cmd={(int16_t)(x-160),-90,(int16_t)(x+8-160),-79,
+            &g_glyph[TEAM_ICON_FIRST-GLYPH_FIRST+(i<current)],0,side?SAT_SPRITE_FLAG_FLIP_H:0};
+        SAT_TRY(sat_draw_sprite_scaled(&cmd));
+    }
+    return SAT_OK;
+}

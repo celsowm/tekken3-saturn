@@ -45,6 +45,9 @@ static t3_divmot_t g_common;
 /* P2's own character bank (MOTION.BIN version 2). */
 static t3_divmot_t g_second;
 #endif
+static uint8_t g_team_enabled;
+static uint8_t g_team_humans,g_team_health_side;
+static int32_t g_team_health;
 #if defined(T3_FIGHTER_PACKS)
 static uint8_t g_shared_bank;
 static uint8_t g_body_shapes[2][48];
@@ -637,6 +640,13 @@ void t3_move_probe_reset(unsigned round) {
     g_owned_config.rsqrt=(t3_psx_rsqrt_t){t3_local_rsqrt_blob,T3_LOCAL_RSQRT_BYTES};
 #endif
     g_owned_config.scale_percent=T3_KMD_SCALE_PERCENT;g_owned_config.max_health_q16=fight_max_health_q16(); /* FUN_800519B4 */
+    if(g_team_enabled) {
+        g_owned_config.team_bout=1;
+        g_owned_config.team_human_mask=g_team_humans;
+        g_owned_config.team_health_side=g_team_health_side;
+        g_owned_config.team_carried_health=g_team_health;
+        g_owned_config.max_health_q16=170*65536;
+    }
     /* Measured USA Paul mirror round placement; render conversion is separate. */
     g_owned_config.spawn[0]=(t3_psx_spawn_t){{-1000,0,-4},{-1000,-1027,-4},16384u,16384u};
     g_owned_config.spawn[1]=(t3_psx_spawn_t){{1000,0,4},{1000,-1027,4},49151u,49151u};
@@ -763,6 +773,17 @@ void t3_move_probe_reset(unsigned round) {
     g_shadow_valid=0u;
     g_t3_shadow_root_valid_mask=0u; /* debug writer must supply fresh data */
     g_shadow_last_injected_epoch=g_t3_shadow_root_epoch;
+#endif
+}
+
+void t3_move_probe_team_bout(uint8_t human_mask,uint8_t health_side,int32_t health) {
+    g_team_enabled=1;g_team_humans=human_mask;g_team_health_side=health_side;g_team_health=health;
+}
+int32_t t3_move_probe_team_health(unsigned side) {
+#if defined(T3_ENABLE_PSX_OWNED_MATCH)
+    return side<2?g_owned_match.fighter[side].health_q16:0;
+#else
+    (void)side;return 0;
 #endif
 }
 
@@ -1243,6 +1264,8 @@ int16_t t3_move_probe_fk_root_xx(unsigned i) {return i<2u && g_active?g_fk_root_
 #else
 sat_result_t t3_move_probe_init(void) {return SAT_OK;}
 void t3_move_probe_reset(unsigned round) {(void)round;}
+void t3_move_probe_team_bout(uint8_t human_mask,uint8_t health_side,int32_t health) {(void)human_mask;(void)health_side;(void)health;}
+int32_t t3_move_probe_team_health(unsigned side) {(void)side;return 0;}
 void t3_move_probe_set_carry(uint8_t wins0,uint8_t wins1,uint8_t played) {(void)wins0;(void)wins1;(void)played;}
 void t3_move_probe_tick(const t3_match_t* match) {(void)match;}
 void t3_move_probe_present(void) {}

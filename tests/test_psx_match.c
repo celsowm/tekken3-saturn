@@ -242,6 +242,17 @@ int main(void) {
     assert(!memcmp(&game,&before,sizeof(game)));
     p32(bytes+B2,0);p32(bytes+B2+2*4,0);
     assert(t3_psx_match_init(&game,&c));
+    {
+        static t3_psx_match_t team_game;
+        t3_psx_match_config_t team=c;
+        team.team_bout=1;team.team_human_mask=2;team.replay_storage=NULL;
+        team.max_health_q16=170*65536;
+        team.team_health_side=1;team.team_carried_health=63*65536;
+        assert(t3_psx_match_init(&team_game,&team));
+        assert(team_game.flow.to_win==1 && team_game.flow.max_rounds==1 && team_game.flow.human_mask==2);
+        assert(team_game.fighter[0].health_q16==team.max_health_q16);
+        assert(team_game.fighter[1].health_q16==team.team_carried_health);
+    }
     assert(game.flow.played==1 && game.flow.frame==0 && game.flow.state==T3_ROUND_INTRO);
     assert(game.fighter[0].vm.pending_valid && game.fighter[0].vm.pending_slot==0);
     assert(game.fighter[1].vm.pending_valid && game.fighter[1].vm.pending_slot==2);

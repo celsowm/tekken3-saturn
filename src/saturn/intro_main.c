@@ -19,7 +19,8 @@
 #ifdef T3_HW_DIAGNOSTICS
 /* The hardware diagnostic disc: its pages first, and every movie's report on a VDP2 page (hw_diag.c). */
 #include "hw_diag.h"
-#define movie_report t3_hw_diag_movie_report
+/* Both call sites have a `skipped` flag in scope; the report prints it (a START press ends a movie with status 0). */
+#define movie_report(name, status, stats) t3_hw_diag_movie_report(name, status, stats, skipped)
 #endif
 #include "saturn/input.h"
 #include "saturn/movie.h"
@@ -90,12 +91,18 @@ static void ending_name(unsigned character, char name[10]) {
 #define T3_TEST_SKIP_INTRO 0
 #endif
 
+/* Each movie picture reaches VDP2 VRAM through CPU stores, not SCU DMA: on a SAROO the DMA path showed static
+ * for the whole intro while two emulators played it correctly (docs/HW_DIAGNOSTIC_DISC.md). Set to 0 for DMA. */
+#ifndef T3_MOVIE_CPU_COPY
+#define T3_MOVIE_CPU_COPY 1
+#endif
+
 int main(void) {
     static const char* const kMovies[] = {"LSINTRO.MOV", "INTRO.MOV"};
     sat_video_config_t video = {SCREEN_W, SCREEN_H, SAT_VIDEO_AUTO, 0};
     sat_cdfs_volume_t* volume;
     sat_cd_block_t* block;
-    const sat_movie_play_options_t options = {SAT_PAD_START, FADE_IN_FIELDS, FADE_OUT_FIELDS, 0, {0, 0, 0}};
+    const sat_movie_play_options_t options = {SAT_PAD_START, FADE_IN_FIELDS, FADE_OUT_FIELDS, 0, T3_MOVIE_CPU_COPY, {0, 0}};
 
     SAT_PANIC_IF_ERROR(sat_init(&video));
     SAT_PANIC_IF_ERROR(sat_audio_init());

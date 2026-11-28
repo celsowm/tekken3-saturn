@@ -1,6 +1,6 @@
 # Tekken Force: plan
 
-Status (2026-11-13): **Force plays with sound; a complete played run is still to be confirmed.** The separate three-actor
+Status (2026-11-28): **A recorded ordinary-input replay plays level 1 of Tekken Force end to end, including the hand-off into the level-1 boss duel.** A separate three-actor
 Saturn executable builds, boots, and displays an animated player on the stage
 panorama. Physical-input conversion and elapsed-field scheduling are connected;
 the host input regression covers both target sides. The frontend now draws
@@ -8,7 +8,18 @@ health, enemy health, time, score, high score, keys, defeats and the stage tally
 The original PS1 `NOW LOADING...` font art is displayed during the initial CD
 loads, independently of the stage/HUD palettes. On the full-game disc
 (`build/saturn`, 2026-11-12) the menu's TEKKEN FORCE MODE reaches level 1 in a
-headless Ymir boot. These changes do not prove that the complete mode is playable.
+headless Ymir boot.
+
+Update (2026-11-28) — **a closed-loop player and a recorded playthrough.** The Ymir probe
+gained `--pad-bot force` (`~/dev/lib-saturn/harness`): a closed-loop FORCE.BIN player that
+reads the live `t3_force_level_t` (the `_g_owned_match` symbol is at **0x0608c360**, the level
+runner at `match+0x58`) and presses ordinary pad buttons only. `--pad-bot-record` writes its
+per-field timeline as a `.pad` file, and replaying that file on the unmodified disc with no bot
+plays level 1's beat-'em-up section, the `NOW LOADING...` hand-off and the `STAGE 1` boss duel.
+The level 1 script is now decoded from `LEV1.BIN`: progress gates 1536, 11776, 22016 and 30720,
+`cmd 1` spawns of x 136 with z 76 or 180, and `cmd 3` waits of count 1 (one kill each).
+Evidence and the two findings that still block levels 2-4 and Doctor B. are in
+`build/force-play/README.md`.
 
 Current acceptance gaps and repair order are in
 [TEKKEN_FORCE_REVIEW.md](TEKKEN_FORCE_REVIEW.md). Device input replays now

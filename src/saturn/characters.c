@@ -150,9 +150,13 @@ typedef struct {
     sat_mesh_t mesh;
     sat_vec3_t* vertices;
     uint16_t indices[T3_FACE_COUNT * 4u];
+#if !defined(T3_ASSET_TOPOLOGY) || defined(T3_FORCE_PROGRAM)
     uint16_t face_materials[T3_FACE_COUNT];
+#endif
     sat_vdp1_texture_t* textures;
+#if !defined(T3_LOCAL_KMD_BIND) || !T3_ORIGINAL_TEXTURES
     sat_texture_t owners[T3_TEXTURE_COUNT];
+#endif
     sat_scene3d_material_t materials[T3_TEXTURE_COUNT];
     sat_scene3d_material_program_t* material_commands;
     sat_scene3d_material_programs_t material_programs;
@@ -351,7 +355,7 @@ static sat_result_t select_clip(actor_t* actor, uint8_t next) {
     return st;
 }
 
-sat_result_t t3_characters_init(t3_character_load_progress_fn progress, void* context) {
+__attribute__((optimize("Os"))) sat_result_t t3_characters_init(t3_character_load_progress_fn progress, void* context) {
     unsigned i;
     sat_result_t st;
     if (g_initialized) return SAT_OK;
@@ -579,8 +583,10 @@ sat_result_t t3_characters_init(t3_character_load_progress_fn progress, void* co
          * source-plan creation, so their identities/publication remain exact. */
         a->mesh.indices=(uint16_t*)(uintptr_t)asset->model.indices;
 #endif
+#if !defined(T3_ASSET_TOPOLOGY) || defined(T3_FORCE_PROGRAM)
         __builtin_memcpy(a->face_materials, asset->model.face_texture_indices,
                asset->model.face_count*sizeof(*a->face_materials));
+#endif
 #if T3_STATIC_BASE_CACHE
         a->base_cached = 0u;
 #endif
@@ -596,9 +602,10 @@ sat_result_t t3_characters_init(t3_character_load_progress_fn progress, void* co
         a->instance.mesh = &a->mesh;
         a->instance.materials = a->materials;
         a->instance.material_count = a->texture_count;
-        a->instance.face_materials = a->face_materials;
 #if defined(T3_ASSET_TOPOLOGY)
         a->instance.face_materials=asset->model.face_texture_indices;
+#else
+        a->instance.face_materials = a->face_materials;
 #endif
         a->instance.world = &a->world;
         /* Topology, texture residency and the face/material mapping remain

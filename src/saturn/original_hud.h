@@ -33,4 +33,7 @@ sat_result_t t3_original_hud_text(const char* text,unsigned colour,unsigned font
 /* Replaces the two name sheets with the chosen fighters' (pack section). */
 sat_result_t t3_original_hud_load_names(void* scratch,unsigned bytes);
 #endif
+
+/* FUN_800B1C2C: the live and defeated member icons under each health bar. */
+sat_result_t t3_original_hud_team(unsigned side,unsigned current,unsigned size);
 #endif

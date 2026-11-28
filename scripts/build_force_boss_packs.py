@@ -72,6 +72,30 @@ def main():
             lines += [f'#undef {name}', f'#define {name} {value}u']
     lines += ['#endif', '']
     (a.out / 't3_force_boss_limits.h').write_text('\n'.join(lines))
+    # The ordinary two-fighter program drops compacted bind vertices, unlike
+    # Force. Preserve both its lit and unlit store limits when adding the
+    # alternate costumes; the last STORE_BYTES define above is Force's.
+    base_text = (a.roster / 't3_roster.h').read_text()
+    combined_text = header(rows, 0, [], [], [], [])
+    base_first, combined_first = {}, {}
+    for text, dest in ((base_text, base_first), (combined_text, combined_first)):
+        for name, value in re.findall(r'#define (T3_ROSTER_\w+) (\d+)u', text):
+            dest.setdefault(name, int(value))
+    lines = ['/* Generated private two-fighter limits, including alternate costumes. */',
+             '#ifndef T3_TEAM_COSTUME_LIMITS_H', '#define T3_TEAM_COSTUME_LIMITS_H']
+    for name, value in combined_first.items():
+        if name in base_first and name not in ('T3_ROSTER_COUNT', 'T3_ROSTER_STORE_BYTES') and value > base_first[name]:
+            lines += [f'#undef {name}', f'#define {name} {value}u']
+    base_store = [int(x) for x in re.findall(r'#define T3_ROSTER_STORE_BYTES (\d+)u', base_text)]
+    combined_store = [int(x) for x in re.findall(r'#define T3_ROSTER_STORE_BYTES (\d+)u', combined_text)]
+    if len(base_store) != 3 or len(combined_store) != 3:
+        raise ValueError('unexpected roster store limits')
+    if combined_store[0] > base_store[0] or combined_store[1] > base_store[1]:
+        lines += ['#undef T3_ROSTER_STORE_BYTES', '#if defined(T3_FIGHTER_LIGHTING)',
+                  f'#define T3_ROSTER_STORE_BYTES {max(base_store[0], combined_store[0])}u', '#else',
+                  f'#define T3_ROSTER_STORE_BYTES {max(base_store[1], combined_store[1])}u', '#endif']
+    lines += ['#endif', '']
+    (a.out / 't3_team_costume_limits.h').write_text('\n'.join(lines))
     (a.out / 'boss-packs.json').write_text(json.dumps(dict(packs=len(images), bytes=len(archive),
         alternate=alternate), indent=1)+'\n')
     print(f'{len(images)} boss costumes, {len(archive)} bytes')

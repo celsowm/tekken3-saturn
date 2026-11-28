@@ -20,6 +20,14 @@ unsigned t3_select_id(t3_select_cursor_t cursor);
 t3_select_cursor_t t3_select_move(t3_select_cursor_t cursor,int across,int down);
 /* The first cell of a character id; an unknown id gives the first cell. */
 t3_select_cursor_t t3_select_find(unsigned id);
+/* The same moves over the unlocked characters only (a bit per id): a ring of each row's unlocked cells, as the original
+ * rebuilds its cursor links. Left and right step to the next unlocked cell of the row; up and down switch rows to the
+ * nearest unlocked column. A move with nowhere to go keeps the cursor. */
+t3_select_cursor_t t3_select_move_unlocked(t3_select_cursor_t cursor,int across,int down,uint32_t unlocked);
+/* True when the cell's character is in `unlocked`. */
+int t3_select_cell_unlocked(t3_select_cursor_t cursor,uint32_t unlocked);
+/* The first unlocked cell of a character id, or the first unlocked cell when the id is locked. */
+t3_select_cursor_t t3_select_find_unlocked(unsigned id,uint32_t unlocked);
 /* The HUD portrait of a character id: True Ogre has none and shows Ogre's. */
 unsigned t3_select_face(unsigned id);
 

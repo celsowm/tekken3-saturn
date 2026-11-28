@@ -55,6 +55,10 @@ static uint8_t g_ball_pad2;   /* a controller in port 2: the mode line's coin pr
 #endif
 #include "arcade_ladder.h"
 #include "boot_arg.h"
+#include "team_data.h"
+#if defined(T3_TEAM_RECOVERY)
+#include "t3_team_recovery.h"
+#endif
 #include "run_rules.h"
 #include "saturn/time.h"
 #if defined(T3_OVERLAP_VDP1) || defined(T3_FIGHTER_PACKS)
@@ -989,6 +993,9 @@ static void choose_cpu(const sat_pad_state_t* pad1) {
         t3_move_probe_practice_apply(&settings);
         return;
     }
+    /* Team Battle: CPU already configured in enter_fight_phase from TEAM.BIN */
+    if((g_menu_flags&(ARG_TEAM|ARG_BALL))==ARG_TEAM) return;
+
 #if defined(T3_REPLAY_INPUT_TAPE) || defined(T3_REFERENCE_REPLAY)
     (void)pad1;t3_move_probe_set_cpu(0u,1u,4u);
 #else
@@ -1151,6 +1158,7 @@ uint32_t g_t3_vdp1_peak[2];
  * the previous one left in VRAM, CRAM and Sound RAM. */
 
 static uint8_t g_picks[2]={0,1};
+static t3_team_handoff_t g_team_handoff;
 #if defined(T3_PRACTICE_FONT)
 typedef struct {const uint8_t* blob;uint32_t size;unsigned character[2];} command_view_t;
 static int command_view_line(void* context,unsigned column,unsigned index,const char** name,const char** command) {
@@ -1182,7 +1190,36 @@ static void restart_program(uint8_t phase) {
     if((phase==PHASE_TITLE || phase==PHASE_ENDING) && sat_cdfs_lookup(volume,"INTRO.BIN",&intro)==SAT_OK)
         program="INTRO.BIN";
 #endif
+    if((g_menu_flags&(ARG_TEAM|ARG_BALL))==ARG_TEAM) {
+        uint8_t packet[BOOT_ARG_BYTES+sizeof g_team_handoff];
+        __builtin_memcpy(packet,arg,BOOT_ARG_BYTES);
+        __builtin_memcpy(packet+BOOT_ARG_BYTES,&g_team_handoff,sizeof g_team_handoff);
+        SAT_PANIC_IF_ERROR(sat_exec(volume,program,packet,sizeof packet));
+    }
     SAT_PANIC_IF_ERROR(sat_exec(volume,program,arg,sizeof arg));
+}
+
+/* A team bout ends after one round. Relaunching the fight program loads the
+ * next pair's complete fighter packs and leaves all selection state in the
+ * sat_exec argument. */
+static void team_next_bout(void) {
+    const unsigned outcome=g_game.winner<0?3u:(unsigned)g_game.winner+1u;
+#if defined(T3_TEAM_RECOVERY)
+    static const uint8_t shares[8]={T3_TEAM_RECOVERY_VALUES};
+#else
+    static const uint8_t shares[8]={0};
+#endif
+    const int32_t health=outcome==3?0:t3_move_probe_team_health(outcome-1u);
+    const int next=t3_team_battle_advance(&g_team_handoff,outcome,health,170*65536,shares);
+    if(!next)SAT_PANIC_IF_ERROR(SAT_ERR_INVALID_ARG);
+    if(next==2)restart_program(PHASE_RESULT);
+    for(unsigned i=0;i<2;++i)
+        g_picks[i]=g_team_handoff.key[i][g_team_handoff.index[i]]>>2;
+#if defined(T3_VS_SCREEN)
+    restart_program(PHASE_TEAM_VS);
+#else
+    restart_program(PHASE_FIGHT);
+#endif
 }
 
 /* The ladder around a finished match (modes.md#match-flow): a win goes on to the next fight once
@@ -1220,18 +1257,21 @@ static void ladder_step(const sat_pad_state_t* pad0,const sat_pad_state_t* pad1)
     }
     if(g_game_over_left) {
         g_game_over_left=g_game_over_left>fields?g_game_over_left-fields:0u;
-        if(!g_game_over_left)restart_program(PHASE_MENU);
+        if(!g_game_over_left) {g_ladder|=LADDER_LOST;restart_program(PHASE_MENU);}
         return;
     }
     if(g_continue_left) {
         if(pad0->pressed&SAT_PAD_START) {
+            t3_sfx_play_code(0x4CC0);
             g_carry[0]=g_carry[1]=g_carry[2]=0;
+            g_ladder&=(uint8_t)~LADDER_CARRY;
+            g_ladder|=LADDER_RETRY;   /* the original returns to the select screen first */
             restart_program(PHASE_SELECT);
         }
         unsigned cut=fields;
         if(pad0->pressed&(SAT_PAD_A|SAT_PAD_B|SAT_PAD_C|SAT_PAD_X|SAT_PAD_Y|SAT_PAD_Z))cut+=T3_CONTINUE_DIGIT;
         g_continue_left=g_continue_left>cut?g_continue_left-cut:0u;
-        if(!g_continue_left)g_game_over_left=T3_GAME_OVER_FIELDS;
+        if(!g_continue_left) {g_game_over_left=T3_GAME_OVER_FIELDS;t3_sfx_play_code(0x86C6);}
         return;
     }
 #if defined(T3_LADDER_SELFTEST)
@@ -1264,11 +1304,13 @@ static void ladder_step(const sat_pad_state_t* pad0,const sat_pad_state_t* pad1)
     if(g_ladder_wait<LADDER_RESULT_FIELDS && !(pad0->pressed&SAT_PAD_START))return;
     if(g_game.winner==0) {
         g_carry[0]=g_carry[1]=g_carry[2]=0;
+        if(g_picks[1]==17u)g_ladder|=LADDER_GON;
         if(++g_arcade_stage>=T3_LADDER_FIGHTS)restart_program(PHASE_ENDING);
         g_ladder&=(uint8_t)~LADDER_CARRY;
         restart_program(PHASE_SELECT);
     }
     g_continue_left=T3_CONTINUE_FIELDS;
+    t3_sfx_play_code(0x8685);
 }
 
 /* Returns only in the fight phase, with both packs open. */
@@ -1288,7 +1330,8 @@ static void enter_fight_phase(void) {
 #else
     uint8_t arg[SAT_EXEC_ARG_MAX];
     uint32_t arg_bytes=0;
-    const int restarted=sat_exec_arg(arg,sizeof arg,&arg_bytes)==SAT_OK && arg_bytes==BOOT_ARG_BYTES;
+    const int restarted=sat_exec_arg(arg,sizeof arg,&arg_bytes)==SAT_OK &&
+        (arg_bytes==BOOT_ARG_BYTES || arg_bytes==BOOT_ARG_BYTES+sizeof g_team_handoff);
     if(restarted) {
         g_picks[0]=arg[1];g_picks[1]=arg[2];g_arcade_stage=arg[3];g_show_profiler=arg[4]&1u;T3_READ_PRACTICE(arg[4]);
         g_run_mode=(arg[4]>>2)&3u;g_music_off=(arg[4]>>4)&1u;g_menu_flags=arg[4]&0xE0u;g_wins=arg[5];g_run_seconds=(uint16_t)((arg[6]<<8)|arg[7]);
@@ -1304,6 +1347,47 @@ static void enter_fight_phase(void) {
 #endif
     g_demo=restarted && arg[0]==PHASE_DEMO;
     if(!restarted || (arg[0]!=PHASE_FIGHT && !g_demo))restart_program(restarted?PHASE_SELECT:PHASE_TITLE);
+    if((arg[ARG_FLAGS]&(ARG_TEAM|ARG_BALL))==ARG_TEAM && arg_bytes!=BOOT_ARG_BYTES+sizeof g_team_handoff)
+        SAT_PANIC_IF_ERROR(SAT_ERR_INVALID_ARG);
+    /* Validate the packet before using its fighter IDs. */
+    if (restarted && (arg[ARG_FLAGS]&(ARG_TEAM|ARG_BALL))==ARG_TEAM && arg_bytes==BOOT_ARG_BYTES+sizeof g_team_handoff) {
+            __builtin_memcpy(&g_team_handoff,arg+BOOT_ARG_BYTES,sizeof g_team_handoff);
+            if(!t3_team_battle_valid(&g_team_handoff,0))SAT_PANIC_IF_ERROR(SAT_ERR_INVALID_ARG);
+            {
+                t3_move_probe_team_bout(g_team_handoff.human_mask,g_team_handoff.health_side,g_team_handoff.health);
+                /* Store team data for CPU level calculation and match config */
+                /* The match config will be set up in psx_match.c */
+                /* For CPU level, we need to calculate it here and set via t3_move_probe_set_cpu */
+                int human_mask = g_team_handoff.human_mask;
+                int cpu_side = (human_mask & 1) ? 1 : 0;  /* if side 0 is human, CPU is side 1 */
+                int cpu_team_size = g_team_handoff.size[cpu_side]-g_team_handoff.index[cpu_side];
+
+                /* FUN_800B0E78 uses the low bits of the video frame counter,
+                 * then raises the level as the CPU runs out of members. */
+                int difficulty = 1;
+                int cpu_level = difficulty + 3 + (int)(sat_field_count() & 3u);
+
+                /* FUN_800B0E78 increases the level as the CPU runs out of members. */
+                if(human_mask==1 || human_mask==2) {
+                    if(cpu_team_size==1)cpu_level+=3;
+                    else if(cpu_team_size==2)cpu_level+=1;
+                }
+
+                /* Clamp to valid range */
+                if (cpu_level > 9) cpu_level = 9;
+                if (cpu_level < 0) cpu_level = 0;
+
+                /* Set CPU for the CPU side */
+                uint8_t cpu_mask = (uint8_t)(~human_mask & 3u);
+                t3_move_probe_set_cpu(cpu_mask, difficulty, (uint8_t)cpu_level);
+            }
+    }
+#endif
+#if defined(T3_TEAM_ALT_COSTUMES)
+    if((g_menu_flags&(ARG_TEAM|ARG_BALL))==ARG_TEAM)
+        SAT_PANIC_IF_ERROR(t3_fighter_packs_open_team(g_team_handoff.key[0][g_team_handoff.index[0]],
+                                                     g_team_handoff.key[1][g_team_handoff.index[1]]));
+    else
 #endif
     SAT_PANIC_IF_ERROR(t3_fighter_packs_open(g_picks[0],g_picks[1]));
 }
@@ -1858,6 +1942,12 @@ static void draw_hud(void) {
     SAT_PANIC_IF_ERROR(t3_original_hud_timer((game->timer + 59u) / 60u,t3_original_hud_x(169),1));
 #endif
     if(!g_practice && !ball_hidden) {
+#if defined(T3_FIGHTER_PACKS) && !defined(T3_BALL_PROGRAM)
+        if((g_menu_flags&(ARG_TEAM|ARG_BALL))==ARG_TEAM) {
+            for(unsigned side=0;side<2;++side)
+                SAT_PANIC_IF_ERROR(t3_original_hud_team(side,g_team_handoff.index[side],g_team_handoff.size[side]));
+        } else
+#endif
         for(unsigned mark=0;mark<2;++mark) {
             SAT_PANIC_IF_ERROR(t3_original_hud_mark(0,game->wins[0]>mark,t3_original_hud_x(151-14*(int)mark),25));
             SAT_PANIC_IF_ERROR(t3_original_hud_mark(1,game->wins[1]>mark,t3_original_hud_x(202+14*(int)mark),25));
@@ -1868,6 +1958,7 @@ static void draw_hud(void) {
          * art plus 4 texels each side and the padded sheet ends at the anchor. */
         SAT_PANIC_IF_ERROR(t3_original_hud_plate(t3_original_hud_x(350-NAME_WIDTH(1)),27,NAME_PLATE(1)));
         SAT_PANIC_IF_ERROR(t3_original_hud_name(1,t3_original_hud_x(354-NAME_PADDED(1)),23,NAME_PADDED(1)*7/8));
+
     }
 #else
     SAT_PANIC_IF_ERROR(sat_hud_value(&g_hud, "TIME ", (game->timer + 59u) / 60u, 125, 35));
@@ -1942,6 +2033,7 @@ static void draw_hud(void) {
         .replay_request=replay_request,.human_mask=human_mask,.winner=game->winner,
         .frame_counter=(uint32_t)frame_counter,.replay_mode=replay_entry,.practice=g_practice,
         .ball_wait=(uint8_t)(ball_round&1),
+        .team=(uint8_t)((g_menu_flags&(ARG_TEAM|ARG_BALL))==ARG_TEAM),
 #if defined(T3_FIGHTER_PACKS)
         .winner_name=t3_fighter_pack(game->winner==0?0u:1u)->name};
 #else
@@ -2711,6 +2803,12 @@ int main(void) {
 #if defined(T3_FIGHTER_PACKS) && !defined(T3_BOOT_FIGHTER_0)
         if(g_demo && (pad0.pressed || pad1.pressed || g_game.match_done || ++g_demo_ticks>5400u))
             restart_program(PHASE_TITLE);
+        if((g_menu_flags&(ARG_TEAM|ARG_BALL))==ARG_TEAM && g_game.match_done && t3_move_probe_round_value(1)==9) {
+#if defined(T3_SLAVE_SIMULATION)
+            SAT_PANIC_IF_ERROR(t3_move_probe_simulation_sync(1));
+#endif
+            team_next_bout();
+        }
 #endif
 #if defined(T3_FIGHTER_PACKS) && !defined(T3_BOOT_FIGHTER_0)
         if(g_ladder&LADDER_ON) {
@@ -2738,7 +2836,11 @@ int main(void) {
 #else
         const int ball_reset=0;
 #endif
-        if ((pad0.pressed & SAT_PAD_START) || practice_again || ball_reset) {
+        if (((pad0.pressed & SAT_PAD_START) || practice_again || ball_reset)
+#if defined(T3_FIGHTER_PACKS) && !defined(T3_BOOT_FIGHTER_0)
+            && !((g_menu_flags&(ARG_TEAM|ARG_BALL))==ARG_TEAM && g_game.match_done)
+#endif
+           ) {
 #if defined(T3_FIGHTER_PACKS) && !defined(T3_BOOT_FIGHTER_0)
             if(g_practice && !practice_again)restart_program(PHASE_SELECT);
 #endif

@@ -1014,6 +1014,7 @@ int t3_psx_match_init(t3_psx_match_t* out,const t3_psx_match_config_t* config) {
     if(config->enable_combat && (!config->enable_body || !config->reactions ||
        !config->reactions_size || config->reactions_size%44u || config->chip_enabled>1u)){s_match_init_failure=4;return 0;}
     if(config->rsqrt.data && (!config->enable_body || config->rsqrt.size!=T3_PSX_RSQRT_BYTES)){s_match_init_failure=5;return 0;}
+
     /* Derived immutable samples may populate even if a later tick fails.
      * Match/fighter/replay-history state remains transactional. */
     t3_motion_sample_cache_reset(config->sample_cache);
@@ -1021,6 +1022,10 @@ int t3_psx_match_init(t3_psx_match_t* out,const t3_psx_match_config_t* config) {
     t3_psx_round_init(&n.round);
     n.flow=(t3_psx_round_flow_t){.state=T3_ROUND_FIGHT,.played=1,.timer=2400,
         .input={1,1},.camera=2,.to_win=2,.max_rounds=3,.human_mask=3,.draw_wins=1};
+    if(config->team_bout) {
+        n.flow.to_win=1;n.flow.max_rounds=1;
+        n.flow.human_mask=config->team_human_mask;
+    }
     if(config->enable_rounds==2 && config->replay_storage && config->replay_storage->epoch==UINT32_MAX){s_match_init_failure=6;return 0;}
     t3_psx_replay_reset(&n.replay,config->enable_rounds==2 && config->replay_storage?
         config->replay_storage->epoch+1:1);
@@ -1066,6 +1071,9 @@ int t3_psx_match_init(t3_psx_match_t* out,const t3_psx_match_config_t* config) {
         }
 #endif
         if(!place_original_round(&n,1)){s_match_init_failure=10;return 0;}
+        if(config->team_bout && config->team_health_side<2 && config->team_carried_health>0 &&
+           config->team_carried_health<=config->max_health_q16)
+            n.fighter[config->team_health_side].health_q16=config->team_carried_health;
 #if T3_PSX_FIGHTERS>2
         if(config->start_force) {
             n.force.score=config->force_carry_score;n.force.hiscore_run=config->force_carry_hiscore;
@@ -1549,7 +1557,8 @@ static int place_original_round(t3_psx_match_t* n,int first) {
         f->body.push=(t3_vec3i_t){0,0,0};
         f->world[2].origin=(t3_vec3i_t){g->anchor.x,-0x591,0};
         f->world[1].origin=(t3_vec3i_t){g->anchor.x,-0x41B,0};
-        if(!(n->config->start_force && i && FORCE_RESUME(n))) /* a resumed Force stretch keeps the enemies' health */
+
+        if(!(n->config->start_force && i && FORCE_RESUME(n)))
             {f->health_q16=n->config->max_health_q16;f->health_max=n->config->max_health_q16;}
         else f->health_q16=f->health_max;
         v->clock.hold_frames=-1;v->clock.hit_freeze=v->clock.ballistic=0;

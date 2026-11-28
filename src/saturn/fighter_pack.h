@@ -12,6 +12,15 @@
 #include "t3_roster.h"
 #if defined(T3_FORCE_PROGRAM)
 #include "t3_force_boss_limits.h"
+#endif
+#if defined(T3_TEAM_ALT_COSTUMES)
+#include "t3_team_costume_limits.h"
+#endif
+#if defined(T3_TEAM_ALT_COSTUMES)
+/* Team member keys include both character and costume. */
+sat_result_t t3_fighter_packs_open_team(unsigned first_key,unsigned second_key);
+#endif
+#if defined(T3_FORCE_PROGRAM)
 sat_result_t t3_fighter_packs_open_boss(unsigned player,unsigned character,unsigned costume);
 /* Preload the two distinct original enemy models used by a regular level. */
 sat_result_t t3_fighter_packs_open_force(unsigned player,unsigned first_key,unsigned second_key);

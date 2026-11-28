@@ -48,6 +48,7 @@ def main():
     p.add_argument('--snaps', type=Path, default=Path.home() / '.mednafen/snaps')
     p.add_argument('--mednafen-arg', action='append', default=[], help='extra emulator option, e.g. --mednafen-arg=-ss.input.port2 --mednafen-arg=none')
     p.add_argument('--keep-open', action='store_true', help='leave the emulator running afterwards')
+    p.add_argument('--input-script', type=Path, help='timed held-key events accepted by mednafen_input_script.swift')
     args = p.parse_args()
     steps = []
     for text in args.step:
@@ -56,6 +57,11 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     emulator = subprocess.Popen([args.mednafen, '-sound', '0', *args.mednafen_arg, str(args.disc.resolve())],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print(f'Mednafen PID {emulator.pid}', flush=True)
+    inputs = None
+    if args.input_script:
+        inputs = subprocess.Popen(['swift', str(Path(__file__).with_name('mednafen_input_script.swift')),
+                                   str(emulator.pid), str(args.input_script.resolve())])
     started = time.time()
     try:
         for seconds, action, name in sorted(steps):
@@ -77,6 +83,8 @@ def main():
             else:
                 raise SystemExit(f'unknown action {action}')
     finally:
+        if inputs is not None and inputs.poll() is None:
+            inputs.terminate()
         if not args.keep_open:
             emulator.terminate()
 

@@ -13,7 +13,8 @@ target_include_directories(tekken3_fight PUBLIC
 target_compile_options(tekken3_fight PRIVATE -Wall -Wextra -Wpedantic)
 target_sources(tekken3_fight PRIVATE src/game/move_lifecycle.c)
 target_sources(tekken3_fight PRIVATE src/game/psx_ground.c src/game/psx_body.c src/game/psx_exact_contact.c src/game/psx_hit_transaction.c)
-target_sources(tekken3_fight PRIVATE src/game/psx_match.c src/game/psx_round.c src/game/psx_round_flow.c)
+target_sources(tekken3_fight PRIVATE src/game/psx_match.c src/game/psx_round.c src/game/psx_round_flow.c src/game/team_fill.c src/game/team_battle.c)
+set_source_files_properties(src/game/team_battle.c PROPERTIES COMPILE_OPTIONS "-Os")
 target_sources(tekken3_fight PRIVATE src/game/psx_replay.c)
 target_sources(tekken3_fight PRIVATE src/game/psx_replay_sounds.c)
 target_sources(tekken3_fight PRIVATE src/game/psx_spark.c)
@@ -25,7 +26,7 @@ target_sources(tekken3_fight PRIVATE src/game/psx_ai.c src/game/psx_ai_game.c sr
 # Tekken Ball runs once per tick on the Slave; the high Work RAM image has no slack (docs/TEKKEN_BALL_PLAN.md), so it is built for size.
 set_source_files_properties(src/game/ball_rules.c src/game/ball_game.c src/game/ball_flow.c src/game/ball_hud.c src/game/ball_ai.c PROPERTIES COMPILE_OPTIONS "-Os")
 target_sources(tekken3_fight PRIVATE src/game/psx_camera.c src/game/psx_match_camera.c src/game/select_grid.c src/game/run_rules.c src/game/run_records.c
-    src/game/arcade_ladder.c)
+    src/game/arcade_ladder.c src/game/unlocks.c)
 target_sources(tekken3_fight PRIVATE src/game/stage_backdrop.c src/game/stage_floor_center.c src/game/stage_rules.c src/game/practice_data.c src/game/practice_dummy.c src/game/practice_menu.c src/game/practice_keys.c src/game/practice_signal.c src/game/practice_guide.c src/game/practice_replay.c src/game/practice_commands.c)
 target_sources(tekken3_fight PRIVATE src/game/tick_clock.c)
 # Most fields one image may catch up; below 60/N images/s the game plays slower.
@@ -34,6 +35,7 @@ target_compile_definitions(tekken3_fight PUBLIC T3_CATCH_UP_FIELDS=${T3_CATCH_UP
 target_sources(tekken3_fight PRIVATE src/game/psx_local_pose.c)
 target_sources(tekken3_fight PRIVATE src/game/psx_hud_bar.c)
 target_sources(tekken3_fight PRIVATE src/game/psx_hud_messages.c)
+set_source_files_properties(src/game/psx_hud_messages.c PROPERTIES COMPILE_OPTIONS "-Os")
 target_sources(tekken3_fight PRIVATE src/game/psx_tap_latch.c)
 target_sources(tekken3_fight PRIVATE src/game/psx_reversal.c)
 target_sources(tekken3_fight PRIVATE src/game/psx_match_reversal.c)
@@ -63,7 +65,7 @@ add_library(tekken3_fight_force STATIC
     src/game/psx_force_level.c src/game/psx_force_target.c src/game/psx_force_walls.c src/game/psx_force_floor.c src/game/psx_force_camera.c src/game/psx_force_handoff.c src/game/force_progress.c src/game/psx_head.c src/game/psx_blink.c src/game/psx_hands.c src/game/psx_fighter_sounds.c
     src/game/psx_ai.c src/game/psx_ai_game.c src/game/ball_rules.c src/game/ball_flow.c src/game/ball_progress.c src/game/ball_hud.c src/game/ball_game.c src/game/ball_backdrop.c src/game/ball_ai.c src/game/ball_pose.c src/game/ball_light.c
     src/game/psx_camera.c src/game/psx_match_camera.c src/game/select_grid.c src/game/run_rules.c
-        src/game/arcade_ladder.c
+        src/game/arcade_ladder.c src/game/unlocks.c
     src/game/stage_backdrop.c src/game/stage_floor_center.c src/game/stage_rules.c src/game/practice_data.c src/game/practice_dummy.c src/game/practice_menu.c src/game/practice_keys.c src/game/practice_signal.c src/game/practice_guide.c src/game/practice_replay.c src/game/practice_commands.c
     src/game/tick_clock.c
     src/game/psx_local_pose.c
@@ -153,6 +155,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     # Restrict size optimization to this small component; retain the measured
     # O3 pose/skinning/owned-match path. Runtime cadence is checked separately.
     set_source_files_properties(src/game/psx_blend.c src/game/psx_blend_math.c
+        PROPERTIES COMPILE_OPTIONS "-Os")
+    # Load-time and menu-only code: size wins. The libsaturn scene3d speed-ups of
+    # 2026-11-26 grew the code by 5.6 KB (indexed.cpp near-clip and tiled-grid
+    # paths, faces.cpp); this frees High WRAM for them without touching the fight path.
+    set_source_files_properties(src/saturn/fighter_pack.c src/saturn/disc.c src/saturn/cold_data.c
+        src/saturn/stage_cdda.c src/saturn/roster_names.c src/saturn/practice_hud.c
+        src/saturn/practice_font.c src/saturn/practice_icons.c src/saturn/sfx.c
+        src/saturn/original_hud.c src/saturn/stage_vdp2.c src/saturn/vs_screen.c src/saturn/flipbook_burst.c src/saturn/combat_events.c
         PROPERTIES COMPILE_OPTIONS "-Os")
     # The CPU AI's bus glue: its hot reads are memoized, so size wins.
     # The AI itself costs about 280 of a tick's 2,000 FRC/128 in Mednafen; -Os
@@ -353,6 +363,18 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         src/saturn/characters.c src/saturn/move_probe.c src/saturn/psx_skin_bridge.c src/saturn/perf.c src/saturn/sim_profile.c
         src/saturn/disc.c src/saturn/cold_data.c src/saturn/combat_events.c
         "${_t3_gen}/t3_generated_character.c")
+    if(T3_FIGHTER_PACKS AND EXISTS "${T3_LOCAL_CAMERA_EXE}")
+        set(_t3_team_recovery "${_t3_gen}/t3_team_recovery.h")
+        set(_t3_team_layout "${CMAKE_SOURCE_DIR}/third_party/Tekken3Remake/tools/remake_import/layouts/usa.json")
+        add_custom_command(OUTPUT "${_t3_team_recovery}"
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/extract_team_recovery.py"
+                "${T3_LOCAL_CAMERA_EXE}" "${_t3_team_layout}" "${_t3_team_recovery}"
+            DEPENDS "${T3_LOCAL_CAMERA_EXE}" "${_t3_team_layout}"
+                "${CMAKE_SOURCE_DIR}/scripts/extract_team_recovery.py"
+                "${CMAKE_SOURCE_DIR}/scripts/extract_psx_ai_tables.py" VERBATIM)
+        target_sources(tekken3_saturn PRIVATE "${_t3_team_recovery}")
+        target_compile_definitions(tekken3_saturn PRIVATE T3_TEAM_RECOVERY=1)
+    endif()
     option(T3_COMPILED_RENDERER "Experimental original-asset rendering path (reference remains default)" OFF)
     option(T3_NATIVE_COMMANDS "Experimental native command preparation (requires experimental SDK)" OFF)
     if(T3_NATIVE_COMMANDS)
@@ -425,7 +447,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         # The hit burst and the attacker's flipbook; -DT3_FLIPBOOK_BURST=OFF keeps the sparks only.
         set(T3_FLIPBOOK_BURST ON CACHE BOOL "Default from T3_PARTICLES")
         if(NOT DEFINED T3_LOCAL_POSE_CACHE_ENTRIES)
-            set(T3_LOCAL_POSE_CACHE_ENTRIES "8" CACHE STRING "Default from T3_PARTICLES")
+            if(T3_FIGHTER_PACKS)
+                set(T3_LOCAL_POSE_CACHE_ENTRIES "4" CACHE STRING "Default from T3_PARTICLES")
+            else()
+                set(T3_LOCAL_POSE_CACHE_ENTRIES "8" CACHE STRING "Default from T3_PARTICLES")
+            endif()
         endif()
     endif()
     set(T3_COLD_FACES "640" CACHE STRING "Capacity of Low WRAM cold scene face records")
@@ -692,7 +718,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         add_custom_command(OUTPUT "${_t3_sfx_gen}/SFX.BIN" "${_t3_sfx_gen}/t3_local_sfx.h"
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/extract_psx_sfx.py"
                 --exe "${T3_LOCAL_SFX}/SLUS_004.02" --out "${_t3_sfx_gen}/tables" --generated "${_t3_sfx_gen}"
-                ${_t3_sfx_voice_args}
+                --with-arcade ${_t3_sfx_voice_args}
             DEPENDS "${CMAKE_SOURCE_DIR}/scripts/extract_psx_sfx.py" "${T3_LOCAL_SFX}/SLUS_004.02"
                 ${_t3_sfx_voice_inputs} VERBATIM)
         target_sources(tekken3_saturn PRIVATE src/saturn/sfx.c "${_t3_sfx_gen}/t3_local_sfx.h")
@@ -733,6 +759,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         target_sources(tekken3_saturn PRIVATE src/saturn/original_hud.c
             "${_t3_hud_gen}/HUD.BIN")
         list(APPEND _t3_stage_disc_files "${_t3_hud_gen}/HUD.BIN")
+        add_custom_command(OUTPUT "${_t3_hud_gen}/TEAMHUD.BIN"
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/extract_team_hud.py"
+                --exe "${T3_LOCAL_HUD_EXE}" --hud "${_t3_hud_gen}/HUD.BIN" --out "${_t3_hud_gen}/TEAMHUD.BIN"
+            DEPENDS "${CMAKE_SOURCE_DIR}/scripts/extract_team_hud.py"
+                "${CMAKE_SOURCE_DIR}/scripts/extract_psx_hud.py"
+                "${CMAKE_SOURCE_DIR}/third_party/Tekken3Remake/tools/research/system_textures.py"
+                "${T3_LOCAL_HUD_EXE}" "${_t3_hud_gen}/HUD.BIN" VERBATIM)
+        list(APPEND _t3_stage_disc_files "${_t3_hud_gen}/TEAMHUD.BIN")
         # Practice's key display pictures (PKEYS.BIN): arrows and button icons from the title screen's pad textures.
         if(T3_LOCAL_TITLE_OVERLAY AND EXISTS "${T3_LOCAL_TITLE_OVERLAY}" AND T3_LOCAL_CHARACTER_ARC AND EXISTS "${T3_LOCAL_CHARACTER_ARC}")
             add_custom_command(OUTPUT "${_t3_hud_gen}/PKEYS.BIN"
@@ -1068,8 +1102,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         set(_t3_pose_cache_default "256")
     endif()
     set(T3_LOCAL_POSE_CACHE_ENTRIES "${_t3_pose_cache_default}" CACHE STRING "Bounded sample and local FK/IK cache; 0 disables")
-    if(NOT T3_LOCAL_POSE_CACHE_ENTRIES MATCHES "^(0|8|32|64|96|128|256)$")
-        message(FATAL_ERROR "T3_LOCAL_POSE_CACHE_ENTRIES must be 0, 8, 32, 64, 96, 128 or 256")
+    if(NOT T3_LOCAL_POSE_CACHE_ENTRIES MATCHES "^(0|2|4|8|32|64|96|128|256)$")
+        message(FATAL_ERROR "T3_LOCAL_POSE_CACHE_ENTRIES must be 0, 2, 4, 8, 32, 64, 96, 128 or 256")
     endif()
     if(T3_LOCAL_POSE_CACHE_ENTRIES GREATER 0 AND NOT T3_ENABLE_PSX_OWNED_MATCH)
         message(FATAL_ERROR "Local FK/IK reuse requires T3_ENABLE_PSX_OWNED_MATCH")
@@ -1830,6 +1864,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
                 "${CMAKE_SOURCE_DIR}/third_party/Tekken3Remake/tools/research/overlay_images.py"
                 "${CMAKE_SOURCE_DIR}/third_party/Tekken3Remake/tools/research/system_textures.py"
                 "${T3_LOCAL_HUD_EXE}" "${T3_LOCAL_TITLE_OVERLAY}" "${T3_LOCAL_SELECT_OVERLAY}" VERBATIM)
+        add_custom_command(OUTPUT "${_t3_menu_gen}/TEAMFACE.BIN"
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/pack_team_faces.py"
+                "${_t3_menu_gen}/FACES.BIN" "${_t3_menu_gen}/TEAMFACE.BIN"
+            DEPENDS "${_t3_menu_gen}/FACES.BIN" "${CMAKE_SOURCE_DIR}/scripts/pack_team_faces.py" VERBATIM)
+        list(APPEND _t3_menu_files "${_t3_menu_gen}/TEAMFACE.BIN")
         add_custom_command(OUTPUT "${_t3_menu_gen}/MENUSFX.BIN"
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/extract_menu_sfx.py"
                 --exe "${T3_LOCAL_HUD_EXE}" --out "${_t3_menu_gen}/MENUSFX.BIN"
@@ -1980,7 +2019,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
                     "${T3_LOCAL_SFX}/raw/051.bin" "${T3_LOCAL_SFX}/raw/052.bin"
                     "${T3_LOCAL_SFX}/raw/053.bin" "${T3_LOCAL_SFX}/raw/054.bin"
                 VERBATIM COMMENT "Build PRIVATE original Force pickup sprites")
-            add_custom_command(OUTPUT "${_t3_boss_gen}/BOSSPAK.BIN" "${_t3_boss_gen}/t3_force_boss_limits.h"
+            add_custom_command(OUTPUT "${_t3_boss_gen}/BOSSPAK.BIN" "${_t3_boss_gen}/t3_force_boss_limits.h" "${_t3_boss_gen}/t3_team_costume_limits.h"
                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/build_force_boss_packs.py"
                     --raw "${T3_LOCAL_SFX}/raw" --exe "${T3_LOCAL_SFX}/SLUS_004.02"
                     --roster "${_t3_pack_gen}" --boss-table "${T3_LOCAL_FORCE_LEVELS}/BOSS.BIN"
@@ -1990,6 +2029,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
                     "${CMAKE_SOURCE_DIR}/scripts/build_fighter_packs.py" ${_t3_pack_files}
                     "${_t3_pack_gen}/t3_roster.h" "${T3_LOCAL_FORCE_LEVELS}/BOSS.BIN"
                 VERBATIM COMMENT "Build PRIVATE original Force boss costumes")
+            # Team Battle can reuse the same private alternate-costume packs.
+            target_sources(tekken3_saturn PRIVATE "${_t3_boss_gen}/t3_team_costume_limits.h")
+            target_include_directories(tekken3_saturn PRIVATE "${_t3_boss_gen}")
+            target_compile_definitions(tekken3_saturn PRIVATE T3_TEAM_ALT_COSTUMES=1)
             option(T3_FORCE_DEBUG_HUD "Show Force input and renderer diagnostics" OFF)
             option(T3_FORCE_INPUT_PROBE "Diagnostic only: replay walking and attacks in Force" OFF)
             # The replay's start, fields after the level's loading: the probe's counts move by an image with the start
@@ -2108,7 +2151,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         endif()
 
         add_executable(tekken3_menu src/saturn/menu_main.c src/saturn/disc.c src/saturn/roster_names.c
-            src/game/select_grid.c src/game/arcade_ladder.c src/game/run_records.c src/saturn/run_save.c "${_t3_menu_gen}/menu_layout.h")
+            src/saturn/team_met_save.c src/game/team_fill.c src/game/team_battle.c src/game/select_grid.c src/game/arcade_ladder.c src/game/unlocks.c src/saturn/unlock_save.c src/game/run_records.c src/saturn/run_save.c "${_t3_menu_gen}/menu_layout.h")
         target_include_directories(tekken3_menu PRIVATE "${_t3_menu_gen}" src/saturn src/game)
         # Experimental Arcade music test (docs/ARCADE_MUSIC_ENGINE.md): the converter's output directory
         # (meta.bin, bank.bin, loads.bin, pages.bin; private, never in Git). L+R+START on the title opens it.
@@ -2560,6 +2603,10 @@ else()
         target_link_libraries(test_run_records PRIVATE tekken3_fight)
         target_compile_options(test_run_records PRIVATE -Wall -Wextra -Werror -UNDEBUG)
         add_test(NAME run_records_pack_and_rules COMMAND test_run_records)
+        add_executable(test_unlocks tests/test_unlocks.c)
+        target_link_libraries(test_unlocks PRIVATE tekken3_fight)
+        target_compile_options(test_unlocks PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+        add_test(NAME arcade_unlocks COMMAND test_unlocks)
         add_executable(test_arcade_ladder tests/test_arcade_ladder.c)
         target_link_libraries(test_arcade_ladder PRIVATE tekken3_fight)
         target_compile_options(test_arcade_ladder PRIVATE -Wall -Wextra -Werror -UNDEBUG)
@@ -2737,6 +2784,21 @@ else()
         target_link_libraries(test_psx_round_flow PRIVATE tekken3_fight)
         target_compile_options(test_psx_round_flow PRIVATE -Wall -Wextra -Werror)
         add_test(NAME ps1_original_vs_round_flow COMMAND test_psx_round_flow)
+        add_executable(test_team_fill tests/test_team_fill.c)
+        target_link_libraries(test_team_fill PRIVATE tekken3_fight)
+        target_compile_options(test_team_fill PRIVATE -Wall -Wextra -Werror)
+        add_test(NAME team_battle_cpu_fill COMMAND test_team_fill)
+        add_executable(t3_team_fill_eval tests/team_fill_eval.c)
+        target_link_libraries(t3_team_fill_eval PRIVATE tekken3_fight)
+        if(EXISTS "${CMAKE_SOURCE_DIR}/third_party/Tekken3Remake/work/venv/bin/python")
+            add_test(NAME team_battle_cpu_fill_reference
+                COMMAND "${CMAKE_SOURCE_DIR}/third_party/Tekken3Remake/work/venv/bin/python"
+                    "${CMAKE_SOURCE_DIR}/tests/test_team_fill_oracle.py" $<TARGET_FILE:t3_team_fill_eval>)
+        endif()
+        add_executable(test_team_battle tests/test_team_battle.c)
+        target_link_libraries(test_team_battle PRIVATE tekken3_fight)
+        target_compile_options(test_team_battle PRIVATE -Wall -Wextra -Werror)
+        add_test(NAME team_battle_bout_progression COMMAND test_team_battle)
         add_executable(test_psx_replay tests/test_psx_replay.c)
         target_link_libraries(test_psx_replay PRIVATE tekken3_fight)
         target_compile_options(test_psx_replay PRIVATE -Wall -Wextra -Werror)

@@ -19,9 +19,7 @@ _Static_assert((T3_ROSTER_STORE_BYTES&15u)==0u,"each actor's store starts aligne
 typedef struct {
     sat_cdfs_file_t file;
     uint32_t section[T3_PACK_SECTIONS][2];
-#if defined(T3_FORCE_PROGRAM)
     uint32_t base;
-#endif
 } pack_file_t;
 
 /* The player and primary enemy/boss hot block and compact mesh stay in High
@@ -87,7 +85,7 @@ static sat_result_t read_exact(const sat_cdfs_file_t* file,uint32_t at,void* out
     return SAT_OK;
 }
 
-static sat_result_t open_pack_source(unsigned actor,unsigned id,const char* source,uint32_t base,uint32_t limit) {
+static __attribute__((optimize("Os"))) sat_result_t open_pack_source(unsigned actor,unsigned id,const char* source,uint32_t base,uint32_t limit) {
     uint32_t w[HEADER_WORDS];
     sat_cdfs_volume_t* volume;
     pack_file_t* file=&g_file[actor];
@@ -96,9 +94,7 @@ static sat_result_t open_pack_source(unsigned actor,unsigned id,const char* sour
     SAT_TRY(t3_disc_volume(&volume));
     SAT_TRY(sat_cdfs_lookup(volume,source,&file->file));
     if(base>file->file.size || (limit && limit>file->file.size-base))return SAT_ERR_VERSION;
-#if defined(T3_FORCE_PROGRAM)
     file->base=base;
-#endif
     if(!limit)limit=file->file.size-base;
     SAT_TRY(read_exact(&file->file,base,w,sizeof w));
     if(w[0]!=MAGIC || w[1]!=VERSION || w[2]!=id)return SAT_ERR_VERSION;
@@ -257,6 +253,36 @@ sat_result_t t3_fighter_packs_open(unsigned first,unsigned second) {
     return open_pack(1,second);
 }
 
+#if defined(T3_TEAM_ALT_COSTUMES)
+static __attribute__((optimize("Os"))) sat_result_t open_team_member(unsigned actor,unsigned key) {
+    const unsigned character=key>>2,costume=key&3u;
+    if(!costume)return open_pack(actor,character);
+    sat_cdfs_volume_t* volume;
+    sat_cdfs_file_t file;
+    uint32_t header[3],entries[84][4];
+    SAT_TRY(t3_disc_volume(&volume));
+    SAT_TRY(sat_cdfs_lookup(volume,"BOSSPAK.BIN",&file));
+    SAT_TRY(read_exact(&file,0,header,sizeof header));
+    if(header[0]!=0x54334250u || header[1]!=0x30303031u || header[2]>84u)return SAT_ERR_VERSION;
+    SAT_TRY(read_exact(&file,12u,entries,header[2]*sizeof entries[0]));
+    for(unsigned i=0;i<header[2];++i)
+        if(entries[i][0]==character && entries[i][1]==costume) {
+            const sat_result_t status=open_pack_source(actor,character,"BOSSPAK.BIN",entries[i][2],entries[i][3]);
+            if(status!=SAT_OK)return status;
+            if(g_file[actor].section[T3_PACK_ARCHIVE][1]>T3_ROSTER_ARCHIVE_BYTES ||
+               g_pack[actor].light_normal_count>T3_ROSTER_LIGHT_NORMALS)return SAT_ERR_CAPACITY;
+            return SAT_OK;
+        }
+    /* Some characters have no alternate model for this costume key. */
+    return open_pack(actor,character);
+}
+
+sat_result_t t3_fighter_packs_open_team(unsigned first_key,unsigned second_key) {
+    SAT_TRY(open_team_member(0,first_key));
+    return open_team_member(1,second_key);
+}
+#endif
+
 const t3_fighter_pack_t* t3_fighter_pack(unsigned actor) {return &g_pack[pack_index(actor)];}
 
 int t3_fighter_packs_share_bank(void) {return g_pack[0].bank_type==g_pack[1].bank_type;}
@@ -270,9 +296,7 @@ sat_result_t t3_fighter_pack_read(unsigned actor,unsigned section,uint32_t at,vo
     if(section>=T3_PACK_SECTIONS || at>file->section[section][1] ||
        bytes>file->section[section][1]-at)return SAT_ERR_INVALID_ARG;
     uint32_t offset=file->section[section][0]+at;
-#if defined(T3_FORCE_PROGRAM)
     offset+=file->base;
-#endif
     return read_exact(&file->file,offset,out,bytes);
 }
 

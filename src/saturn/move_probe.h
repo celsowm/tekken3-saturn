@@ -7,6 +7,7 @@
 #include "psx_hud_bar.h"
 #endif
 #include "saturn/core.h"
+#include "team_data.h"
 
 /* Optional PS1 DIVMOT logic interpreter, isolated from combat gameplay.
  * Only source files emitted into the private build/ tree may be loaded. */
@@ -27,6 +28,9 @@ sat_result_t t3_move_probe_owned_step(t3_input_t p0,t3_input_t p1,t3_match_t* vi
  * and level; they apply at the next reset. Builds without the private AI
  * tables have no CPU opponent (mask 0). */
 void t3_move_probe_set_cpu(uint8_t mask,uint16_t difficulty,uint8_t level);
+/* Team bout state used for the next owned match reset. */
+void t3_move_probe_team_bout(uint8_t human_mask,uint8_t health_side,int32_t health);
+int32_t t3_move_probe_team_health(unsigned side);
 /* Practice: the round timer stands still (RoundFlow's timer_stopped). */
 void t3_move_probe_set_practice(uint8_t on);
 /* Tekken Ball (docs/TEKKEN_BALL_PLAN.md): on for the next reset with the ball type (0 beach, 1 gum, 2 iron); the ball of the

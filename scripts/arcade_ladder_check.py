@@ -38,10 +38,17 @@ def main():
     p.add_argument('--challenger', type=int, help='field of port 2 START, inside a ladder fight')
     p.add_argument('--challenger-attacks', action='store_true',
                    help='port 2 walks in and attacks through the challenge match, so it wins and carries the run on')
+    p.add_argument('--continue-start', type=int,
+                   help='field of port 1 START on CONTINUE?: the select screen runs again, then the same fight index')
+    p.add_argument('--shots-from', type=int, help='first screenshot field (default: just after the pick)')
     args = p.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     script = args.out / 'ladder.devices'
     lines = device_script(TO_LADDER)
+    if args.continue_start:
+        # START answers CONTINUE?; the select screen then takes the pick again (START twice, as TO_LADDER does).
+        for at in (args.continue_start, args.continue_start + 1700, args.continue_start + 1760):
+            lines += f'{at} 1 buttons=START\n{at + 6} 1 buttons=NONE\n'
     if args.challenger:
         # START on port 2, then both picks on the select screen that follows.
         for at, port in [(args.challenger, 2), (args.challenger + 1700, 1), (args.challenger + 1700, 2)]:
@@ -53,7 +60,7 @@ def main():
                 lines += f'{at} 2 buttons=LEFT\n{at + 12} 2 buttons=DOWN+A\n'
     script.write_text(''.join(sorted(lines.splitlines(True), key=lambda line: int(line.split()[0]))))
     shots = []
-    for field in range(INTRO + 2200, args.frames - 1, args.every):
+    for field in range(args.shots_from or INTRO + 2200, args.frames - 1, args.every):
         shots += ['--screenshot-frame', str(field)]
     command = [sys.executable, str(ROOT / 'scripts/saturn_probe.py'), '--build', str(args.build),
                '--disc', str(args.build / 'disc/music.cue'), '--bios', str(args.bios),

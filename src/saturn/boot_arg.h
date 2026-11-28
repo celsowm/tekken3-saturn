@@ -6,7 +6,7 @@ enum {
     BOOT_ARG_BYTES=16,
     ARG_PHASE=0, ARG_PICK0=1, ARG_PICK1=2,
     ARG_STAGE=3,           /* arcade ladder: the fight index, 0-9 */
-    ARG_FLAGS=4,           /* bit 0 debug, 1 practice, 2-3 run mode, 4 music off, 5 VS MODE, 6 TEKKEN BALL (ARG_STAGE is then its ball type, 0-2) */
+    ARG_FLAGS=4,           /* bit 0 debug, 1 practice, 2-3 run mode, 4 music off, 5 VS MODE, 6 TEKKEN BALL (ARG_STAGE is then its ball type, 0-2), 7 TEAM BATTLE */
     ARG_WINS=5, ARG_SECONDS=6,                 /* two bytes, high first */
     ARG_SEED=8,            /* arcade ladder: four bytes, high first */
     ARG_LADDER=12,         /* LADDER_ON while a one-player arcade run lasts; LADDER_CARRY with a score to keep */
@@ -16,8 +16,12 @@ enum {
      * won one and carries the run on, so the fight reads the two pads the other way round. */
     ARG_BALL=0x40,         /* ARG_FLAGS bit 6 */
     ARG_BALL_PLAYED=0x80,  /* ARG_FLAGS bit 7: a Tekken Ball game has been played (the next opponent is not forced to be Gon) */
+    ARG_TEAM=0x80,         /* ARG_FLAGS bit 7 (alias): TEAM BATTLE mode (mutually exclusive with ARG_BALL) */
     LADDER_ON=1, LADDER_CARRY=2, LADDER_CHALLENGE=4, LADDER_SWAP=8,
+    LADDER_LOST=32,        /* the run ended in GAME OVER: the menu counts it in the statistics */
+    LADDER_GON=64,         /* the player beat Gon as the CPU opponent: the menu unlocks him */
+    LADDER_RETRY=16,       /* CONTINUE? was answered: the select screen runs again, keeping the fight index and the seed */
     PHASE_TITLE='T', PHASE_MENU='M', PHASE_SELECT='S', PHASE_FIGHT='F', PHASE_DEMO='D', PHASE_RESULT='R',
-    PHASE_ENDING='E'
+    PHASE_ENDING='E', PHASE_TEAM_VS='V'
 };
 #endif

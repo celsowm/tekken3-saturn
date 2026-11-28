@@ -511,7 +511,7 @@ void t3_hw_diag_run(sat_cdfs_volume_t* volume, sat_cd_block_t* block) {
     con_hide();
 }
 
-void t3_hw_diag_movie_report(const char* name, sat_result_t status, const sat_movie_stats_t* stats) {
+void t3_hw_diag_movie_report(const char* name, sat_result_t status, const sat_movie_stats_t* stats, uint8_t skipped) {
     uint32_t packets = 0, hash = 0;
     int known = 0;
     for (uint32_t i = 0; g_sum_ok && i < g_movies; ++i) {
@@ -543,6 +543,9 @@ void t3_hw_diag_movie_report(const char* name, sat_result_t status, const sat_mo
         const int match = stats->packets_checked == packets && stats->packet_hash == hash;
         con_line(match ? "DATA MATCHES THE DISC" : "DATA DIFFERS FROM THE DISC", match ? GREEN : RED);
     }
+    line = line_of("ENDED BY START ");
+    put(&line, skipped != 0u ? "YES" : "NO");
+    con_line(line.text, skipped != 0u ? YELLOW : WHITE);
     ++g_row;
     static const char* const kLabels[] = {"CD ERR", "PKT ERR", "VIDEO ERR", "AUDIO ERR", "ERR FRAME", "ERR CODE",
                                           "STARVED", "SKIPPED", "RING LOW", "WORK MAX US"};

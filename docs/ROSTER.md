@@ -91,9 +91,10 @@ uses bank 9.
   selection and in-match help. Local two-player Ball and its unlock path are open.
   Tekken Force starts its separate executable (`FORCE.BIN`).
   [Force and Ball verification](TEKKEN_FORCE_BALL_FINISH_PLAN.md)
-  Option Mode offers Debug and Music. Team Battle has a disabled row and
-  still needs team selection and fighter swaps. Theater, costume selection,
-  and record tables are pending.
+  Option Mode offers Debug and Music. Team Battle supports team selection,
+  fighter swaps, the VS screen, results and the available alternate-costume
+  packs. [Team Battle verification](TEAM_BATTLE_RESULTS.md)
+  Theater, full costume selection, and record tables are pending.
 
 ## Menu and controller verification
 
@@ -101,7 +102,8 @@ The headless Ymir replays entered Time Attack and Survival with both ports
 connected. P1 selected both fighters in each run, and the fights used the CPU
 on side two. A separate VS replay let each pad pick its fighter and reached a
 match with both sides under pad control. With port 2 disconnected, selecting
-the dim VS row leaves the mode menu in place, as does selecting Team Battle.
+the dim VS row leaves the mode menu in place. Team Battle was enabled later;
+its one- and two-controller checks are in [Team Battle verification](TEAM_BATTLE_RESULTS.md).
 The idle replay returned from the mode list to the title sequence and reopened
 the menu on START. Survival and Time Attack omit the second-pad prompt.
 

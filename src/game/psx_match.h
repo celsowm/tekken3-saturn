@@ -142,6 +142,13 @@ typedef struct {
     t3_psx_sound_emit_t sound_sink;void* sound_sink_user;
     t3_psx_effect_pool_t* effects;
     const uint8_t* effect_tables;size_t effect_table_bytes;
+
+    /* Team Battle (mode 2) */
+    uint8_t team_size[2];            /* 1-8 per side */
+    uint8_t team_member[2][8];       /* character ids per team */
+    uint8_t team_costume[2][8];      /* costumes per team member */
+    uint8_t team_bout,team_human_mask,team_health_side;
+    int32_t team_carried_health;
 } t3_psx_match_config_t;
 typedef struct {
     t3_move_vm_t vm;
@@ -257,6 +264,7 @@ typedef struct t3_psx_match {
     uint8_t throw_count,throw_count_seen,throw_link;
     uint8_t reversal_cancelled; /* consumed by HitApply: slots bits 0/1, contact bits 2/3 */
     t3_psx_fight_camera_t camera;
+
 } t3_psx_match_t;
 #if T3_PSX_FIGHTERS>2
 static inline unsigned t3_psx_opponent(const struct t3_psx_match* match,unsigned i) {

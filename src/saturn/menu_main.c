@@ -15,6 +15,8 @@
 
 
 #include "arcade_ladder.h"
+#include "unlocks.h"
+#include "unlock_save.h"
 #include "boot_arg.h"
 #if defined(T3_BALL_PROGRAM)
 #include "ball_flow.h"
@@ -29,7 +31,10 @@
 #include "run_rules.h"
 #include "run_save.h"
 #include "select_grid.h"
+#include "team_fill.h"
 #include "stage_cdda.h"
+#include "team_data.h"
+#include "team_met_save.h"
 #if defined(T3_ARCADE_MUSIC_TEST)
 #include "arcade_music.h"
 #endif
@@ -85,6 +90,21 @@ static uint16_t g_port_pal[2][PORT_PAL_WORDS];
 /* Every portrait is read up front: the select music plays from the same disc, and a data read stops it. */
 static uint8_t g_port_cache[SILHOUETTE+1][PORT_FILE] __attribute__((section(".wram_l"),aligned(4)));
 static uint8_t g_arg[BOOT_ARG_BYTES]={PHASE_SELECT,0,1};
+/* The unlocked characters and the arcade statistics (unlocks.h), read from the internal backup at start-up. */
+static t3_unlocks_t g_unlocks;
+static void unlocks_store(void);
+static uint8_t g_ball_played;   /* the first Tekken Ball game has been played: Gon can be met in arcade fights 5-8 */
+static t3_team_handoff_t g_team_handoff;
+
+static void team_handoff_init(const t3_team_data_t* team) {
+    g_team_handoff=(t3_team_handoff_t){0};
+    g_team_handoff.size[0]=team->team_size[0];
+    g_team_handoff.size[1]=team->team_size[1];
+    g_team_handoff.human_mask=team->human_mask;
+    g_team_handoff.health_side=255;
+    for(unsigned s=0;s<2;++s)for(unsigned i=0;i<team->team_size[s];++i)
+        g_team_handoff.key[s][i]=(uint8_t)((team->member[s][i]<<2)|team->costume[s][i]);
+}
 
 static unsigned w555(unsigned r,unsigned g,unsigned b) {return 0x8000u|r|(g<<5)|(b<<10);}
 
@@ -217,6 +237,7 @@ static sat_result_t load_backdrop(const char* name) {
 
 enum { SFX_MOVE, SFX_PICK, SFX_UPDOWN, SFX_CONFIRM, SFX_START, SFX_LINE, SFX_COUNT, SFX_HEAD=96 };
 static sat_sound_t g_sfx[SFX_COUNT];
+static sat_result_t cache_portraits(void);
 static int g_sfx_ready;
 
 /* Read back by scripts/measure_menu_sound_ram.py through the probe. Counts only; written by the menu. */
@@ -265,10 +286,26 @@ static void vs_compose(const uint8_t picks[2],t3_vs_kind_t kind,unsigned number)
     /* The portrait cache has done its job once the fighters are chosen. */
     SAT_PANIC_IF_ERROR(t3_vs_screen_compose(g_port_cache,sizeof g_port_cache,picks,kind,number));
 }
+static void team_vs_overlay(void);
 #endif
 
 /* Under a faded-out screen: the VS screen goes up and stays up while 0.BIN is read. */
 static void start_program(const char* program) {
+    if((g_arg[ARG_FLAGS]&(ARG_TEAM|ARG_BALL))==ARG_TEAM) {
+        uint8_t packet[BOOT_ARG_BYTES+sizeof g_team_handoff];
+        __builtin_memcpy(packet,g_arg,BOOT_ARG_BYTES);
+        __builtin_memcpy(packet+BOOT_ARG_BYTES,&g_team_handoff,sizeof g_team_handoff);
+#if defined(T3_VS_SCREEN)
+        team_vs_overlay();
+        SAT_PANIC_IF_ERROR(sat_vdp2_layer_set_enabled(SAT_VDP2_NBG1,0));
+        SAT_PANIC_IF_ERROR(t3_vs_screen_present());
+        fade(0);
+        SAT_PANIC_IF_ERROR(sat_wait_vblank());
+        SAT_PANIC_IF_ERROR(sat_exec_keep_display(g_volume,program,packet,sizeof packet));
+#else
+        SAT_PANIC_IF_ERROR(sat_exec(g_volume,program,packet,sizeof packet));
+#endif
+    }
 #if defined(T3_VS_SCREEN)
     SAT_PANIC_IF_ERROR(sat_vdp2_layer_set_enabled(SAT_VDP2_NBG1,0));
     SAT_PANIC_IF_ERROR(t3_vs_screen_present());
@@ -402,7 +439,7 @@ static uint8_t g_ball_option;   /* TEKKEN BALL's ball type: 0 beach ball (BEGINN
 #define START_BUTTONS (SAT_PAD_START|SAT_PAD_A|SAT_PAD_B|SAT_PAD_C|SAT_PAD_X|SAT_PAD_Y|SAT_PAD_Z)
 
 static int mode_playable(unsigned mode,const pads_t* pads) {
-    return mode==MODE_ARCADE || mode==MODE_PRACTICE || mode==MODE_OPTION || mode==MODE_TIME ||
+    return mode==MODE_ARCADE || mode==MODE_TEAM || mode==MODE_PRACTICE || mode==MODE_OPTION || mode==MODE_TIME ||
            mode==MODE_SURVIVAL ||
 #if defined(T3_FORCE_PROGRAM)
            mode==MODE_FORCE ||
@@ -715,12 +752,255 @@ static void result_flow(void) {
     }
 }
 
+/* Team Battle result screen (state 12, FUN_800EF4AC) */
+#define TEAM_RESULT_MAX_FIGHTS 15
+enum { TEAM_FACE_COUNT=20,TEAM_FACE_W=32,TEAM_FACE_H=54,
+       TEAM_FACE_TEXELS=TEAM_FACE_W*TEAM_FACE_H,TEAM_FACE_COLOURS=63,
+       TEAM_FACE_HEADER=8+TEAM_FACE_COLOURS*2,TEAM_FACES_PER_SLOT=TEAM_FACE_COUNT/2 };
+static sat_vdp1_texture_t g_team_faces[TEAM_FACE_COUNT];
+static uint16_t g_team_face_palette[TEAM_FACE_COLOURS];
+static uint8_t g_team_faces_ready;
+
+static sat_result_t team_faces_load(void) {
+    SAT_TRY(read_file("TEAMFACE.BIN",0,g_io,TEAM_FACE_HEADER+TEAM_FACE_COUNT*TEAM_FACE_TEXELS));
+    static const uint8_t magic[8]={'T','3','T','F','0','0','0','2'};
+    for(unsigned i=0;i<8;++i)if(g_io[i]!=magic[i])return SAT_ERR_VERSION;
+    for(unsigned i=0;i<TEAM_FACE_COLOURS;++i)g_team_face_palette[i]=(uint16_t)be16(g_io+8+2u*i);
+    SAT_TRY(sat_vdp2_palette_upload(g_team_face_palette,TEAM_FACE_COLOURS,SPR_BANK*256u+8u));
+    /* The 704-wide VDP1 framebuffer is indexed, so the portraits share a
+     * palette and reuse the two unused large-portrait slots. */
+    _Static_assert(TEAM_FACES_PER_SLOT*TEAM_FACE_TEXELS<=PORT_BYTES,"team faces fit portrait slots");
+    for(unsigned side=0;side<2;++side)
+        SAT_TRY(sat_vdp1_vram_write((uint32_t)g_port_tex[side].srca*8u,
+                g_io+TEAM_FACE_HEADER+side*TEAM_FACES_PER_SLOT*TEAM_FACE_TEXELS,
+                TEAM_FACES_PER_SLOT*TEAM_FACE_TEXELS));
+    for(unsigned i=0;i<TEAM_FACE_COUNT;++i) {
+        const unsigned side=i/TEAM_FACES_PER_SLOT,slot=i%TEAM_FACES_PER_SLOT;
+        g_team_faces[i]=(sat_vdp1_texture_t){(uint16_t)(g_port_tex[side].srca+slot*TEAM_FACE_TEXELS/8u),
+                                             TEAM_FACE_W,TEAM_FACE_H,SPR_BANK,1,SAT_VDP1_TEXTURE_INDEXED8};
+    }
+    g_team_faces_ready=1;
+    return SAT_OK;
+}
+
+static void team_face(unsigned id,int x,int y) {
+    id=t3_select_face(id);
+    if(id>=TEAM_FACE_COUNT || !g_team_faces_ready)return;
+    (void)sat_draw_sprite_scaled_screen(&g_team_faces[id],(int16_t)(x*2),(int16_t)y,
+                                        TEAM_FACE_W*2,TEAM_FACE_H,0);
+}
+
+static void team_face_small(unsigned id,int x,int y) {
+    id=t3_select_face(id);
+    if(id>=TEAM_FACE_COUNT || !g_team_faces_ready)return;
+    (void)sat_draw_sprite_scaled_screen(&g_team_faces[id],(int16_t)(x*2),(int16_t)y,26,28,0);
+}
+
+static void team_face_defeated(unsigned id,int x,int y) {
+    id=t3_select_face(id);
+    if(id>=TEAM_FACE_COUNT || !g_team_faces_ready)return;
+    const int cx=x*2;
+    const sat_scaled_sprite_cmd_t cmd={(int16_t)(cx-TEAM_FACE_W-SCREEN_W/2),
+        (int16_t)(y-TEAM_FACE_H/2-SCREEN_H/2),(int16_t)(cx+TEAM_FACE_W-1-SCREEN_W/2),
+        (int16_t)(y+TEAM_FACE_H/2-1-SCREEN_H/2),&g_team_faces[id],0,SAT_SPRITE_FLAG_MESH};
+    (void)sat_draw_sprite_scaled(&cmd);
+}
+
+#if defined(T3_VS_SCREEN)
+/* The team overlay belongs to the VS screen, before the next program loads.
+ * Fighters still waiting precede those already defeated. */
+static void team_vs_overlay(void) {
+    SAT_PANIC_IF_ERROR(team_faces_load());
+    SAT_PANIC_IF_ERROR(t3_vs_screen_team(&g_team_handoff,g_io+TEAM_FACE_HEADER,g_team_face_palette));
+}
+#endif
+typedef struct {
+    unsigned p1_member;
+    unsigned p2_member;
+    unsigned p1_index;
+    unsigned p2_index;
+    int winner;  /* 0 = p1, 1 = p2, -1 = draw */
+} team_fight_record_t;
+
+static int team_result_flow(void) {
+    pads_t pads;
+    SAT_PANIC_IF_ERROR(load_backdrop("TITLEBG.BIN"));
+    SAT_PANIC_IF_ERROR(cache_portraits());
+    SAT_PANIC_IF_ERROR(team_faces_load());
+    backdrop_show(1);
+    fade(0);
+    result_music();
+
+    /* Reconstruct each actual pairing from the recorded bout outcomes. */
+    t3_team_data_t team_data={0};
+    unsigned p1_members=0, p2_members=0;
+    team_fight_record_t fights[TEAM_RESULT_MAX_FIGHTS]={0};
+    unsigned num_fights=0;
+
+    p1_members=g_team_handoff.size[0];p2_members=g_team_handoff.size[1];
+    team_data.human_mask=g_team_handoff.human_mask;
+    for(unsigned side=0;side<2;++side)for(unsigned i=0;i<g_team_handoff.size[side] && i<8;++i)
+        team_data.member[side][i]=g_team_handoff.key[side][i]>>2;
+    unsigned indexes[2]={0,0};
+    for(unsigned f=0;f<g_team_handoff.round && f<TEAM_RESULT_MAX_FIGHTS && indexes[0]<p1_members && indexes[1]<p2_members;++f) {
+        unsigned outcome=(g_team_handoff.outcomes[f>>2]>>((f&3u)*2u))&3u;
+        fights[f].p1_member=team_data.member[0][indexes[0]];
+        fights[f].p2_member=team_data.member[1][indexes[1]];
+        fights[f].p1_index=indexes[0];fights[f].p2_index=indexes[1];
+        fights[f].winner=outcome==1?0:outcome==2?1:-1;
+        if(outcome==1 || outcome==3)++indexes[1];
+        if(outcome==2 || outcome==3)++indexes[0];
+        ++num_fights;
+    }
+
+    /* Calculate result message */
+    char msg[32]={0};
+    int human_mask = team_data.human_mask;
+    unsigned p1_wins = 0, p2_wins = 0;
+    for(unsigned f=0; f<num_fights; ++f) {
+        if(fights[f].winner == 0) p1_wins++;
+        else if(fights[f].winner == 1) p2_wins++;
+    }
+
+    p1_wins=g_team_handoff.size[0]-g_team_handoff.index[0];
+    p2_wins=g_team_handoff.size[1]-g_team_handoff.index[1];
+    if(human_mask==1) {
+        /* Side 0 is human */
+        if(p1_wins > p2_wins) __builtin_memcpy(msg, "YOU WIN!", 9);
+        else if(p1_wins < p2_wins) __builtin_memcpy(msg, "YOU LOSE!", 10);
+        else __builtin_memcpy(msg, "DRAW GAME", 10);
+    } else if(human_mask==2) {
+        /* Side 1 is human */
+        if(p2_wins > p1_wins) __builtin_memcpy(msg, "YOU WIN!", 9);
+        else if(p2_wins < p1_wins) __builtin_memcpy(msg, "YOU LOSE!", 10);
+        else __builtin_memcpy(msg, "DRAW GAME", 10);
+    } else {
+        /* Two humans or demo */
+        if(p1_wins > p2_wins) __builtin_memcpy(msg, "PLAYER-1 WINS!", 15);
+        else if(p1_wins < p2_wins) __builtin_memcpy(msg, "PLAYER-2 WINS!", 15);
+        else __builtin_memcpy(msg, "DRAW GAME", 10);
+    }
+
+    /* Result presentation state */
+    int msg_visible = 1;
+    int msg_slide = -30;  /* Starts off-screen, slides in over 30 frames */
+    int msg_timer = 0;
+    int fight_replay_idx = 0;
+    int fight_replay_timer = 0;
+    int fight_replay_state = 0;  /* 0 = drawing line, 1 = showing portraits */
+
+    /* Sound for message slide-in (0x50F4) */
+    int msg_sound_played = 0;
+
+    for(unsigned f=0,t0=g_now;f<1800u;f=g_now-t0) {
+        frame_begin(&pads);
+        rect(0,0,SCREEN_W,SCREEN_H,CODE_BLACK);
+        text(2,"TEAM BATTLE RESULT",MENU_BG_W/2,8);
+        /* Replay the lines between the actual opponents over eight frames. */
+        for(unsigned i=0;i<num_fights && i<=(unsigned)fight_replay_idx;++i) {
+            unsigned step=i<(unsigned)fight_replay_idx?8u:(unsigned)fight_replay_timer;
+            if(step>8u)step=8u;
+            if(!step)continue;
+            const int x0=MENU_BG_W-(int)p1_members*40+40+(int)fights[i].p1_index*80;
+            const int x1=MENU_BG_W-(int)p2_members*40+40+(int)fights[i].p2_index*80;
+            int xa=x0,ya=103,xb=x0+(x1-x0)*(int)step/8,yb=103+36*(int)step/8;
+            if(fights[i].winner==1) {
+                xa=x1;ya=139;xb=x1+(x0-x1)*(int)step/8;yb=139-36*(int)step/8;
+            }
+            const unsigned code=fights[i].winner==0?CODE_P1:fights[i].winner==1?CODE_GOLD:CODE_GREY;
+            const sat_line_cmd_t line={(int16_t)(xa-SCREEN_W/2),(int16_t)(ya-SCREEN_H/2),
+                (int16_t)(xb-SCREEN_W/2),(int16_t)(yb-SCREEN_H/2),(uint16_t)code,0};
+            (void)sat_vdp1_draw_line(&line);
+        }
+        for(unsigned side=0;side<2;++side) {
+            const unsigned count=side?p2_members:p1_members;
+            const int row=side?139:49;
+            for(unsigned i=0;i<count;++i) {
+                unsigned id=team_data.member[side][i];
+                int x=(MENU_BG_W-(int)count*40)/2+20+(int)i*40,y=row+27;
+                if(id<T3_SELECT_FIGHTERS) {
+                    if(i<g_team_handoff.index[side])team_face_defeated(id,x,y);
+                    else team_face(id,x,y);
+                }
+            }
+        }
+        /* FUN_800EE870: the result grid has room for every possible bout,
+         * with both faces and a colored result as each fight is replayed. */
+        const unsigned boxes=p1_members+p2_members-1u;
+        for(unsigned i=0;i<boxes && i<TEAM_RESULT_MAX_FIGHTS;++i) {
+            const int x=20+(int)(i%3)*104,y=226+(int)(i/3)*32;
+            const int revealed=i<num_fights && (i<(unsigned)fight_replay_idx ||
+                (i==(unsigned)fight_replay_idx && fight_replay_state>0));
+            char number[3]={(char)('0'+(i+1u)/10u),(char)('0'+(i+1u)%10u),0};
+            rect(x*2,y,192,30,CODE_BAR);
+            text(1,i<9?number+1:number,x+8,y+7);
+            text(1,"VS",x+48,y+7);
+            if(revealed) {
+                team_face_small(fights[i].p1_member,x+26,y+15);
+                team_face_small(fights[i].p2_member,x+72,y+15);
+                const unsigned color=fights[i].winner==0?CODE_P1:fights[i].winner==1?CODE_GOLD:CODE_GREY;
+                rect(x*2,y+28,192,2,color);
+            }
+        }
+
+        /* Message slide-in over 30 frames after all replays */
+        if(fight_replay_idx >= (int)num_fights && fight_replay_state == 0) {
+            if(msg_slide < 0) {
+                msg_slide += 1;  /* Slide in */
+                if(!msg_sound_played) {
+                    sfx(SFX_PICK);  /* 0x50F4 sound */
+                    msg_sound_played = 1;
+                }
+            }
+        }
+
+        /* Draw message */
+        if(fight_replay_idx >= (int)num_fights) {
+            if(msg_timer < 1800) msg_timer++;
+            if(msg_visible) {
+                int msg_y = 410 + msg_slide;
+                if(msg_y > 410) msg_y = 410;
+                text(2,msg,MENU_BG_W/2,msg_y);
+            }
+
+        }
+
+        /* Fight replay progression */
+        if(fight_replay_idx < (int)num_fights) {
+            fight_replay_timer++;
+            if(fight_replay_timer >= 11) {  /* 11 frames per fight */
+                fight_replay_timer = 0;
+                fight_replay_state = 0;
+                fight_replay_idx++;
+            } else if(fight_replay_timer >= 8) {
+                fight_replay_state = 1;  /* Show portraits after line drawn */
+            }
+        } else {
+            fight_replay_state = 0;
+        }
+
+        /* Toggle message visibility with face button */
+        if((pads.pad[0].pressed|pads.pad[1].pressed) & (SAT_PAD_A|SAT_PAD_B|SAT_PAD_C|SAT_PAD_X|SAT_PAD_Y|SAT_PAD_Z)) {
+            msg_visible = !msg_visible;
+        }
+        /* Saturn has no Select button: L restarts the presentation. */
+        if((pads.pad[0].pressed|pads.pad[1].pressed)&SAT_PAD_L) {
+            fight_replay_idx=0;fight_replay_timer=0;fight_replay_state=0;
+            msg_slide=-30;msg_sound_played=0;msg_visible=1;
+        }
+
+        frame_end();
+        if((pads.pad[0].pressed|pads.pad[1].pressed)&SAT_PAD_START)return 1;
+    }
+    return 0;
+}
+
 /* ---- character select ---- */
 
 static t3_select_cursor_t steer(t3_select_cursor_t cursor,const sat_pad_state_t* pad) {
     const int across=(pad->pressed&SAT_PAD_RIGHT)?1:(pad->pressed&SAT_PAD_LEFT)?-1:0;
     if(pad->pressed&(SAT_PAD_RIGHT|SAT_PAD_LEFT|SAT_PAD_UP|SAT_PAD_DOWN))sfx(SFX_MOVE);
-    return t3_select_move(cursor,across,(pad->pressed&(SAT_PAD_UP|SAT_PAD_DOWN))!=0);
+    return t3_select_move_unlocked(cursor,across,(pad->pressed&(SAT_PAD_UP|SAT_PAD_DOWN))!=0,g_unlocks.unlocked);
 }
 
 static void portrait_palette(unsigned side,unsigned level) {
@@ -905,12 +1185,18 @@ static void ladder_pick(void) {
     uint8_t ladder[T3_LADDER_FIGHTS];
     const uint32_t seed=((uint32_t)g_arg[ARG_SEED]<<24)|((uint32_t)g_arg[ARG_SEED+1]<<16)|
         ((uint32_t)g_arg[ARG_SEED+2]<<8)|g_arg[ARG_SEED+3];
-    t3_arcade_ladder(seed,g_arg[ARG_PICK0],T3_LADDER_ROSTER,ladder);
+    t3_arcade_ladder(seed,g_arg[ARG_PICK0],(g_unlocks.unlocked|(g_ball_played?1u<<T3_UNLOCK_GON:0u))&T3_LADDER_ROSTER,ladder);
     g_arg[ARG_PICK1]=(g_arg[ARG_LADDER]&LADDER_CARRY)?T3_LADDER_TRUE_OGRE:ladder[t3_arcade_level(g_arg[ARG_STAGE])];
 }
 
 /* A one-player arcade run (modes.md#arcade-ladder): the player picks only their fighter. */
 static void ladder_start(void) {
+    if(g_arg[ARG_LADDER]&LADDER_RETRY) {
+        /* After CONTINUE?: a new pick, the same fight index and seed. */
+        g_arg[ARG_LADDER]=LADDER_ON;
+        ladder_pick();
+        return;
+    }
     const uint32_t seed=g_now*2654435761u^((uint32_t)sat_time_frc()<<16);
     for(unsigned i=0;i<4u;++i)g_arg[ARG_SEED+i]=(uint8_t)(seed>>(24u-8u*i));
 #if defined(T3_LADDER_SELFTEST_STAGE)
@@ -924,7 +1210,7 @@ static void ladder_start(void) {
 
 static void select_flow(uint8_t picks[2],int ladder,int force) {
     pads_t pads;
-    t3_select_cursor_t cursor[2]={t3_select_find(picks[0]),t3_select_find(picks[1])};
+    t3_select_cursor_t cursor[2]={t3_select_find_unlocked(picks[0],g_unlocks.unlocked),t3_select_find_unlocked(picks[1],g_unlocks.unlocked)};
     /* A ladder is one player's even with a second pad: port 2 joins only as a challenger. */
     const unsigned run=(g_arg[ARG_FLAGS]>>2)&3u;
     int two=0;
@@ -1039,6 +1325,11 @@ static void select_flow(uint8_t picks[2],int ladder,int force) {
                     (int16_t)(MENU_BG_W+(int)digit*50-25),(int16_t)252,48,38,0);
             }
         }
+        /* A locked character has no cell: its face is covered (the original builds the grid from the unlocked ones). */
+        for(unsigned r=0;r<T3_SELECT_ROWS && !ball_phase;++r)
+            for(unsigned c=0;c<T3_SELECT_DRAWN_COLUMNS;++c)
+                if(!t3_select_cell_unlocked((t3_select_cursor_t){(uint8_t)r,(uint8_t)c},g_unlocks.unlocked))
+                    rect((SEL_GRID_X+(int)c*SEL_PITCH)*2,SEL_GRID_Y+(int)r*SEL_ROW_PITCH,SEL_CELL_W*2,SEL_CELL_H,CODE_BLACK);
         for(unsigned side=0;side<2 && !ball_phase;++side) {
             if(cursor[side].column>=T3_SELECT_DRAWN_COLUMNS)continue;
             if(side&&empty1)continue;
@@ -1287,6 +1578,360 @@ static void force_result_flow(const t3_force_handoff_t* run) {
 }
 #endif
 
+/* ---- Team Battle selection ---- */
+
+/* Team size screen: choose 1-8 per side and human/CPU.
+ * Returns when both sides have a size and type chosen (START confirms). */
+static void team_size_select(uint8_t size[2],uint8_t human_mask[2],const pads_t* pads_initial)
+{
+    pads_t pads=*pads_initial;
+    unsigned side=0;
+    size[0]=size[1]=2;   /* default 2 per side */
+    human_mask[0]=human_mask[1]=1;  /* default human */
+    unsigned cursor[2]={0,0};   /* 0-7 mapping to 1-8, 8=CPU */
+
+    SAT_PANIC_IF_ERROR(load_backdrop("SELBG.BIN"));
+    load_text_group(1);
+    SAT_PANIC_IF_ERROR(cache_portraits());
+
+    backdrop_show(1);
+    fade(0);
+
+    for(unsigned f=0,t0=g_now;f<FADE_FRAMES;f=g_now-t0) {
+        frame_begin(&pads);
+        fade(-255+(int)(f*255/FADE_FRAMES));
+        frame_end();
+    }
+
+    for(;;) {
+        frame_begin(&pads);
+
+        rect(0,0,SCREEN_W,SCREEN_H,CODE_BLACK);
+        text(2,"TEAM BATTLE",MENU_BG_W/2,40);
+        text(0,"TEAM SIZE",MENU_BG_W/2,100);
+        text(1,"PLAYER 1",MENU_BG_W/4,140);
+        text(1,"PLAYER 2",3*MENU_BG_W/4,140);
+
+        for(unsigned s=0;s<2;++s) {
+            int x=(s==0?MENU_BG_W/4:3*MENU_BG_W/4);
+            for(unsigned i=0;i<9;++i) {
+                if(i<8) {
+                    char num[2]={(char)('1'+i),0};
+                    text(i==cursor[s]?2:1,num,x,(int)(180+i*24));
+                } else {
+                    text(i==cursor[s]?2:1,"CPU",x,(int)(180+i*24));
+                }
+            }
+        }
+
+        /* Highlight current side */
+        int hx=(side==0?MENU_BG_W/4:3*MENU_BG_W/4);
+        int cy = 178+cursor[side]*24;
+        if(cursor[side]==8) cy = 178+8*24;
+        rect((hx-20)*2,cy,40*2,24,CODE_GOLD);
+
+        frame_end();
+
+        if(pads.pad[0].pressed&SAT_PAD_UP) {
+            cursor[side]=cursor[side]?cursor[side]-1:8;
+            sfx(SFX_UPDOWN);
+        }
+        if(pads.pad[0].pressed&SAT_PAD_DOWN) {
+            cursor[side]=(cursor[side]+1)%9;
+            sfx(SFX_UPDOWN);
+        }
+        /* The second controller may set its own side; player 1 can still
+         * configure either side when choosing a CPU opponent. */
+        if(pads.pad[1].pressed&SAT_PAD_UP) {
+            cursor[1]=cursor[1]?cursor[1]-1:8;
+            sfx(SFX_UPDOWN);
+        }
+        if(pads.pad[1].pressed&SAT_PAD_DOWN) {
+            cursor[1]=(cursor[1]+1)%9;
+            sfx(SFX_UPDOWN);
+        }
+        if(pads.pad[0].pressed&SAT_PAD_LEFT) {
+            side=0;
+        }
+        if(pads.pad[0].pressed&SAT_PAD_RIGHT) {
+            side=1;
+        }
+        if(((pads.pad[0].pressed|pads.pad[1].pressed)&SAT_PAD_START) && (cursor[0]<8 || cursor[1]<8)) {
+            size[0]=cursor[0]<8?cursor[0]+1:2;
+            size[1]=cursor[1]<8?cursor[1]+1:2;
+            human_mask[0]=(cursor[0]<8)?1:0;
+            human_mask[1]=(cursor[1]<8)?1:0;
+            /* The original fills a CPU team to the opposing team's size. */
+            if(!human_mask[0] && human_mask[1])size[0]=size[1];
+            if(!human_mask[1] && human_mask[0])size[1]=size[0];
+            sfx(SFX_CONFIRM);
+            break;
+        }
+    }
+}
+
+/* Member pick screen: pick members for each side from 21 portraits.
+ * Per-side availability mask, costume clash rule. CPU sides are filled automatically. */
+static void team_member_select(uint8_t size[2],uint8_t human_mask[2],uint8_t member[2][8],uint8_t costume[2][8],const pads_t* pads_initial)
+{
+    pads_t pads=*pads_initial;
+    unsigned side=0;
+    unsigned pick_index[2]={0,0};
+
+    /* Availability: unlocked chars only (for now all 21) */
+    uint32_t available[2]={g_unlocks.unlocked&0x1FFFFFu,g_unlocks.unlocked&0x1FFFFFu};  /* 21 bits */
+
+    t3_select_cursor_t cursor[2]={t3_select_find(0),t3_select_find(0)};
+
+    SAT_PANIC_IF_ERROR(load_backdrop("SELBG.BIN"));
+    SAT_PANIC_IF_ERROR(load_bitmap("TILEBG.BIN",TILE_BASE,TILE_BANK,MENU_BG_W,512,512));
+    load_text_group(1);
+    SAT_PANIC_IF_ERROR(cache_portraits());
+    SAT_PANIC_IF_ERROR(team_faces_load());
+
+    /* Initialize member arrays */
+    for(unsigned s=0;s<2;++s)for(unsigned i=0;i<size[s];++i) {
+        member[s][i]=255;
+        costume[s][i]=0;
+    }
+
+    /* For CPU sides, mark as already filled (will be filled by team_fill later) */
+    for(unsigned s=0;s<2;++s) {
+        if(!human_mask[s]) {
+            /* CPU side - will be filled by team_fill in main.c */
+            for(unsigned i=0;i<size[s];++i) {
+                member[s][i] = 255;  /* free slot for team_fill */
+            }
+        }
+    }
+
+    backdrop_show(1);
+    fade(0);
+
+    for(unsigned f=0,t0=g_now;f<FADE_FRAMES;f=g_now-t0) {
+        frame_begin(&pads);
+        fade(-255+(int)(f*255/FADE_FRAMES));
+        frame_end();
+    }
+
+    /* Skip member picking for CPU sides */
+    unsigned human_sides = human_mask[0] + human_mask[1];
+    if(human_sides == 0) {
+        /* Both sides CPU - skip picking entirely, team_fill will handle it */
+        return;
+    }
+
+    for(;;) {
+        frame_begin(&pads);
+
+        rect(0,0,SCREEN_W,SEL_PLATE_Y,CODE_BLACK);
+        text(2,"TEAM BATTLE",MENU_BG_W/2,40);
+        text(0,"SELECT MEMBERS",MENU_BG_W/2,62);
+        text(1,"A/C: PICK  B: BACK  START: FINISH",MENU_BG_W/2,285);
+
+        for(unsigned s=0;s<2;++s) {
+            int base_x=16;
+            int base_y=s==0?116:205;
+            text(1,s==0?"PLAYER 1":"PLAYER 2",MENU_BG_W/2,base_y-30);
+
+            if(!human_mask[s]) {
+                text(1,"CPU TEAM",MENU_BG_W/2,base_y+10);
+            } else {
+                /* Draw picked members as small portraits */
+                for(unsigned i=0;i<size[s];++i) {
+                    int mx=base_x+(int)i*40;
+                    int my=base_y+27;
+                    if(member[s][i]!=255) {
+                        team_face(member[s][i],mx,my);
+                    } else {
+                        rect((mx-16)*2,my-27,TEAM_FACE_W*2,TEAM_FACE_H,CODE_GREY);
+                    }
+                }
+            }
+        }
+
+        /* Skip CPU sides */
+        if(!human_mask[side]) {
+            side = (side == 0) ? 1 : 0;
+            if(!human_mask[side]) break;  /* Both CPU - done */
+        }
+
+        /* Draw character grid for current side */
+        const int grid_x=SEL_GRID_X;
+        const int grid_y=SEL_GRID_Y;
+        for(unsigned r=0;r<T3_SELECT_ROWS;++r) {
+            for(unsigned c=0;c<T3_SELECT_COLUMNS;++c) {
+                unsigned id=t3_select_id((t3_select_cursor_t){(uint8_t)r,(uint8_t)c});
+                int cx=(grid_x+(int)c*SEL_PITCH)*2;
+                int cy=grid_y+(int)r*SEL_ROW_PITCH;
+                if(!(available[side]&(1u<<id)))rect(cx,cy,SEL_CELL_W*2,SEL_CELL_H,CODE_GREY);
+            }
+        }
+
+        /* Highlight cursor */
+        cell_frame(side,cursor[side],g_now,0);
+
+        frame_end();
+
+        if(pads.pad[side].pressed&SAT_PAD_UP) {
+            cursor[side]=t3_select_move(cursor[side],0,1);
+            sfx(SFX_MOVE);
+        }
+        if(pads.pad[side].pressed&SAT_PAD_DOWN) {
+            cursor[side]=t3_select_move(cursor[side],0,1);  /* wraps row */
+            sfx(SFX_MOVE);
+        }
+        if(pads.pad[side].pressed&SAT_PAD_LEFT) {
+            cursor[side]=t3_select_move(cursor[side],-1,0);
+            sfx(SFX_MOVE);
+        }
+        if(pads.pad[side].pressed&SAT_PAD_RIGHT) {
+            cursor[side]=t3_select_move(cursor[side],1,0);
+            sfx(SFX_MOVE);
+        }
+        /* Start finishes a nonempty team early, as on the original quick
+         * select; face buttons select a member and B undoes the last one. */
+        if((pads.pad[side].pressed&SAT_PAD_START) && pick_index[side]>0) {
+            size[side]=(uint8_t)pick_index[side];
+            unsigned other=side^1u;
+            sfx(SFX_CONFIRM);
+            if(!human_mask[other] || pick_index[other]>=size[other])break;
+            side=other;
+        } else if(pads.pad[side].pressed&(START_BUTTONS&~(SAT_PAD_B|SAT_PAD_START))) {
+            unsigned id=t3_select_id(cursor[side]);
+            if(available[side]&(1u<<id)) {
+                member[side][pick_index[side]]=id;
+                costume[side][pick_index[side]]=(pads.pad[side].pressed&(SAT_PAD_C|SAT_PAD_Z))?1u:
+                                                (pads.pad[side].pressed&SAT_PAD_Y)?2u:0u;
+                available[side]&=~(1u<<id);
+                for(unsigned i=0;i<pick_index[side^1u];++i)
+                    if(member[side^1u][i]==id && costume[side^1u][i]==costume[side][pick_index[side]]) {
+                        costume[side][pick_index[side]]^=1u;
+                        break;
+                    }
+                pick_index[side]++;
+                sfx(SFX_CONFIRM);
+                if(pick_index[side]>=size[side]) {
+                    unsigned other=side^1u;
+                    if(!human_mask[other] || pick_index[other]>=size[other])break;
+                    side=other;
+                }
+            }
+        }
+        if(pads.pad[side].pressed&SAT_PAD_B) {
+            if(pick_index[side]>0) {
+                pick_index[side]--;
+                unsigned id=member[side][pick_index[side]];
+                available[side]|=(1u<<id);
+                member[side][pick_index[side]]=255;
+                sfx(SFX_MOVE);
+            } else if(human_mask[side^1u] && pick_index[side^1u]>0) {
+                side^=1u;
+                --pick_index[side];
+                unsigned id=member[side][pick_index[side]];
+                available[side]|=1u<<id;
+                member[side][pick_index[side]]=255;
+                sfx(SFX_MOVE);
+            }
+        }
+    }
+}
+
+/* Select sizes and members, then build the executable handoff. */
+static void team_select_flow(uint8_t* boot_arg)
+{
+    pads_t pads;
+
+    uint8_t size[2];
+    uint8_t human_mask[2];
+    uint8_t member[2][8];
+    uint8_t costume[2][8];
+
+    /* Load met counts for CPU team fill */
+    t3_team_met_t met_counts;
+    (void)t3_team_met_load(met_counts, g_save_workspace, sizeof g_save_workspace);
+
+    frame_begin(&pads);
+    team_size_select(size,human_mask,&pads);
+    frame_begin(&pads);
+    team_member_select(size,human_mask,member,costume,&pads);
+    /* A human may have ended selection early; the CPU mirrors the final
+     * team size, not the number originally highlighted on the size page. */
+    if(!human_mask[0])size[0]=size[1];
+    if(!human_mask[1])size[1]=size[0];
+
+    /* CPU team fill for non-human sides */
+    uint32_t rng_state = g_now * 2654435761u + 1u;
+    for(unsigned s=0;s<2;++s) {
+        if(human_mask[s]) {
+            for(unsigned i=0;i<size[s];++i)if(member[s][i]<21)++met_counts[member[s][i]];
+            continue;
+        }
+        if(!human_mask[s]) {
+            /* Fill CPU team */
+            t3_psx_match_config_t dummy_config = {
+                .team_size = {size[0], size[1]},
+                .team_member = {{255,255,255,255,255,255,255,255},
+                               {255,255,255,255,255,255,255,255}},
+                .team_costume = {{0}}
+            };
+            /* Copy already-picked human members to dummy config */
+            unsigned opp = s ^ 1;
+            for(unsigned i=0;i<size[opp];++i) {
+                dummy_config.team_member[opp][i] = member[opp][i];
+                dummy_config.team_costume[opp][i] = costume[opp][i];
+            }
+            for(unsigned i=0;i<size[s];++i)
+                dummy_config.team_costume[s][i]=(uint8_t)(costume[opp][0]==0);
+
+            t3_team_fill_cpu(&dummy_config,
+                            g_unlocks.unlocked&0x1FFFFFu,
+                            met_counts,
+                            NULL,  /* usage_stats not available in menu */
+                            s,
+                            1,  /* is_cpu */
+                            0,  /* fix_bug_60=0 to replicate original bug */
+                            &rng_state);
+
+            /* Copy filled CPU members back */
+            for(unsigned i=0;i<size[s];++i) {
+                member[s][i] = dummy_config.team_member[s][i];
+                costume[s][i] = dummy_config.team_costume[s][i];
+            }
+        }
+    }
+
+    (void)t3_team_met_store(met_counts, g_save_workspace, sizeof g_save_workspace);
+
+    /* Build the handoff carried by sat_exec. */
+    t3_team_data_t data={0};
+    data.team_size[0]=size[0];
+    data.team_size[1]=size[1];
+    for(unsigned s=0;s<2;++s) {
+        for(unsigned i=0;i<size[s];++i) {
+            data.member[s][i]=member[s][i];
+            data.costume[s][i]=costume[s][i];
+        }
+    }
+    data.human_mask = (human_mask[0]?1:0) | (human_mask[1]?2:0);
+    team_handoff_init(&data);
+
+    /* Set boot arg for fight program */
+    boot_arg[ARG_PHASE]=PHASE_FIGHT;
+    boot_arg[ARG_PICK0]=member[0][0];  /* first member of side 0 */
+    boot_arg[ARG_PICK1]=member[1][0];  /* first member of side 1 */
+    boot_arg[ARG_FLAGS]|=ARG_TEAM;
+    boot_arg[ARG_LADDER]=0;
+    boot_arg[ARG_CARRY_WINS]=0;
+    boot_arg[ARG_CARRY_WINS+1]=0;
+    boot_arg[ARG_CARRY_PLAYED]=0;
+}
+
+static void unlocks_store(void) {
+    /* A missing or full backup memory keeps the unlocks for the session only. */
+    (void)t3_unlock_save_store(&g_unlocks,g_save_workspace,sizeof g_save_workspace);
+}
+
 int main(void) {
     uint32_t arg_bytes=0;
     uint8_t arg[SAT_EXEC_ARG_MAX];
@@ -1296,8 +1941,20 @@ int main(void) {
     SAT_PANIC_IF_ERROR(read_text());
     load_text_group(0);
     int got_arg=sat_exec_arg(arg,sizeof arg,&arg_bytes)==SAT_OK;
-    if(got_arg && arg_bytes==BOOT_ARG_BYTES)__builtin_memcpy(g_arg,arg,sizeof g_arg);
+    if(got_arg && (arg_bytes==BOOT_ARG_BYTES || arg_bytes==BOOT_ARG_BYTES+sizeof g_team_handoff)) {
+        __builtin_memcpy(g_arg,arg,sizeof g_arg);
+        if(arg_bytes>BOOT_ARG_BYTES)__builtin_memcpy(&g_team_handoff,arg+BOOT_ARG_BYTES,sizeof g_team_handoff);
+    }
     else g_arg[0]=0;                                  /* cold boot: the title first */
+#if defined(T3_VS_SCREEN)
+    if(g_arg[0]==PHASE_TEAM_VS && (g_arg[ARG_FLAGS]&(ARG_TEAM|ARG_BALL))==ARG_TEAM) {
+        if(arg_bytes!=BOOT_ARG_BYTES+sizeof g_team_handoff || !t3_team_battle_valid(&g_team_handoff,0))
+            SAT_PANIC_IF_ERROR(SAT_ERR_INVALID_ARG);
+        vs_compose(&g_arg[ARG_PICK0],T3_VS_VERSUS,g_team_handoff.round+1u);
+        g_arg[ARG_PHASE]=PHASE_FIGHT;
+        start_fight();
+    }
+#endif
 #if defined(T3_FORCE_PROGRAM)
     {
         /* A cleared Tekken Force run ends here, at its result, then the title. */
@@ -1322,11 +1979,53 @@ int main(void) {
         }
     }
 #endif
+    (void)t3_unlock_save_load(&g_unlocks,g_save_workspace,sizeof g_save_workspace);
+#if defined(T3_BALL_PROGRAM)
+    {
+        t3_ball_choice_t played={0};
+        if(t3_ball_save_load(&played,g_save_workspace,sizeof g_save_workspace)==SAT_OK)g_ball_played=played.first_done!=0;
+    }
+#endif
+#if defined(T3_FORCE_PROGRAM)
+    {
+        /* Doctor B. beaten in Tekken Force opens his select cell. */
+        t3_force_progress_t progress={0};
+        if(t3_force_save_load(&progress,g_save_workspace,sizeof g_save_workspace)==SAT_OK && progress.doctor &&
+           !(g_unlocks.unlocked&(1u<<T3_UNLOCK_DOCTOR))) {
+            t3_unlocks_doctor(&g_unlocks);unlocks_store();
+        }
+    }
+#endif
+    if(g_arg[ARG_LADDER]&LADDER_GON) {
+        /* The player beat Gon in arcade (FUN_8005696C). */
+        t3_unlocks_beat(&g_unlocks,T3_UNLOCK_GON);unlocks_store();
+        g_arg[ARG_LADDER]&=(uint8_t)~LADDER_GON;
+    }
+    if(g_arg[ARG_LADDER]&LADDER_LOST) {
+        /* A run that ended in GAME OVER is one statistics update (FUN_80051740, FUN_8004C678). */
+        t3_unlocks_played(&g_unlocks,g_arg[ARG_PICK0]);unlocks_store();
+        g_arg[ARG_LADDER]&=(uint8_t)~LADDER_LOST;
+    }
+    if(g_arg[0]==PHASE_ENDING) {
+        /* A cleared run (FUN_800B2350): the clear marks and its steps, then the run's statistics update. */
+        const unsigned winner=g_arg[ARG_PICK0]==T3_LADDER_TRUE_OGRE?T3_LADDER_OGRE:g_arg[ARG_PICK0];
+        t3_unlocks_arcade_clear(&g_unlocks,winner,0);
+        t3_unlocks_played(&g_unlocks,winner);unlocks_store();
+    }
     unsigned mode=MODE_ARCADE;
-    if(g_arg[0]==PHASE_RESULT) {result_flow();g_arg[0]=0;}
+    int team_again=0;
+    if(g_arg[0]==PHASE_RESULT) {
+        if((g_arg[4]&(ARG_TEAM|ARG_BALL))==ARG_TEAM) {
+            team_again=team_result_flow();
+            if(!team_again)text_palettes(0); /* restore title colors overwritten by team faces */
+        }
+        else {result_flow();}
+        g_arg[0]=0;
+    }
     if(g_arg[0]==PHASE_ENDING) {ending_flow();g_arg[0]=0;}
     if(g_arg[0]!=PHASE_SELECT)g_arg[ARG_LADDER]=0;   /* back at the title: the run is over */
-    if(g_arg[0]!=PHASE_SELECT)mode=title_flow();
+    if(team_again)mode=MODE_TEAM;
+    else if(g_arg[0]!=PHASE_SELECT)mode=title_flow();
 #if defined(T3_BALL_PROGRAM)
     const int ball_again=g_arg[0]==PHASE_SELECT && (g_arg[4]&ARG_BALL);
     if(ball_again) {mode=MODE_BALL;g_ball_option=g_arg[ARG_STAGE]&3u;}   /* back from a Tekken Ball match */
@@ -1384,6 +2083,17 @@ int main(void) {
         SAT_PANIC_IF_ERROR(sat_exec(g_volume,"FORCE.BIN",block,sizeof block));
     }
 #endif
+    if(g_arg[0]!=PHASE_SELECT && mode==MODE_TEAM) {
+        /* Select both teams and pass their state to the fight program. */
+        team_select_flow(g_arg);
+        g_arg[0]=PHASE_FIGHT;
+        g_arg[4]=(uint8_t)((g_arg[4]&(ARG_DEBUG|ARG_MUSIC_OFF))|ARG_TEAM);
+        g_arg[5]=g_arg[6]=g_arg[7]=0;g_arg[ARG_LADDER]=0;
+#if defined(T3_VS_SCREEN)
+        vs_compose(&g_arg[1],T3_VS_VERSUS,1u);
+#endif
+        start_fight();
+    }
     if(g_arg[0]!=PHASE_SELECT && mode!=MODE_DEMO)
     {
         /* bit 1 practice, bits 2-3 run mode (1 survival, 2 time attack); a fresh run starts at no wins. */
@@ -1392,7 +2102,7 @@ int main(void) {
             (mode==MODE_VS?ARG_VERSUS:0u));
         g_arg[5]=g_arg[6]=g_arg[7]=0;
     }
-    if(mode!=MODE_DEMO && (g_arg[ARG_LADDER]&(LADDER_ON|LADDER_CHALLENGE))==LADDER_ON) {
+    if(mode!=MODE_DEMO && (g_arg[ARG_LADDER]&(LADDER_ON|LADDER_CHALLENGE|LADDER_RETRY))==LADDER_ON) {
         /* The next ladder fight: straight to the VS screen, as FightMain's sub-state 2. */
         ladder_pick();
 #if defined(T3_VS_SCREEN)

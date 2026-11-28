@@ -11,6 +11,6 @@
 void t3_hw_diag_run(sat_cdfs_volume_t* volume, sat_cd_block_t* block);
 
 /* The movie report on the same VDP2 page; START continues. */
-void t3_hw_diag_movie_report(const char* name, sat_result_t status, const sat_movie_stats_t* stats);
+void t3_hw_diag_movie_report(const char* name, sat_result_t status, const sat_movie_stats_t* stats, uint8_t skipped);
 
 #endif

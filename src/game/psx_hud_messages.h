@@ -9,6 +9,7 @@ typedef struct {
     int32_t replay_mode;
     uint8_t practice; /* mode 5: PRACTICE MODE replaces the round title, no winner message */
     uint8_t ball_wait; /* Tekken Ball: the result shows with the deciding point's last replay */
+    uint8_t team; /* mode 2: TEAM BATTLE title and the winner's name */
     uint32_t frame_counter;
     const char* winner_name;
 } t3_psx_hud_messages_t;
