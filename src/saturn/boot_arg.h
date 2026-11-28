@@ -5,6 +5,8 @@
 enum {
     BOOT_ARG_BYTES=16,
     ARG_PHASE=0, ARG_PICK0=1, ARG_PICK1=2,
+    /* An arcade ladder's picks carry the costume in their top bits (character ids stay below 64). */
+    ARG_PICK_ID=0x3F, ARG_COSTUME_SHIFT=6,
     ARG_STAGE=3,           /* arcade ladder: the fight index, 0-9 */
     ARG_FLAGS=4,           /* bit 0 debug, 1 practice, 2-3 run mode, 4 music off, 5 VS MODE, 6 TEKKEN BALL (ARG_STAGE is then its ball type, 0-2), 7 TEAM BATTLE */
     ARG_WINS=5, ARG_SECONDS=6,                 /* two bytes, high first */

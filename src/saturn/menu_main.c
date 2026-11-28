@@ -92,6 +92,8 @@ static uint16_t g_port_pal[2][PORT_PAL_WORDS];
 /* Every portrait is read up front: the select music plays from the same disc, and a data read stops it. */
 static uint8_t g_port_cache[SILHOUETTE+1][PORT_FILE] __attribute__((section(".wram_l"),aligned(4)));
 static uint8_t g_arg[BOOT_ARG_BYTES]={PHASE_SELECT,0,1};
+/* The arcade ladder player's costume: g_arg holds bare ids, and start_program adds the costumes (boot_arg.h). */
+static uint8_t g_costume;
 /* The unlocked characters and the arcade statistics (unlocks.h), read from the internal backup at start-up. */
 static t3_unlocks_t g_unlocks;
 static void unlocks_store(void);
@@ -311,6 +313,10 @@ static void start_program(const char* program) {
 #else
         SAT_PANIC_IF_ERROR(sat_exec(g_volume,program,packet,sizeof packet));
 #endif
+    }
+    if((g_arg[ARG_LADDER]&(LADDER_ON|LADDER_CHALLENGE))==LADDER_ON && g_costume) {
+        g_arg[ARG_PICK1]|=(uint8_t)(t3_arcade_opponent_costume(g_costume,g_arg[ARG_PICK1])<<ARG_COSTUME_SHIFT);
+        g_arg[ARG_PICK0]|=(uint8_t)(g_costume<<ARG_COSTUME_SHIFT);
     }
 #if defined(T3_VS_SCREEN)
     SAT_PANIC_IF_ERROR(sat_vdp2_layer_set_enabled(SAT_VDP2_NBG1,0));
@@ -1565,6 +1571,14 @@ static void select_flow(uint8_t picks[2],int ladder,int force) {
             cursor[0]=steer(cursor[0],&pads.pad[0]);
             if(pads.pad[0].pressed&START_BUTTONS) {
                 chosen[0]=1;chosen[1]=ladder||force;sfx(SFX_PICK);
+                if(ladder) {
+                    /* The pick's button is the costume (modes.md, character select): C or Z the second,
+                     * Y or START the Start costume once unlocked. */
+                    const uint16_t pressed=pads.pad[0].pressed;
+                    const unsigned kind=(pressed&(SAT_PAD_C|SAT_PAD_Z))?T3_PICK_SECOND:
+                        (pressed&(SAT_PAD_Y|SAT_PAD_START))?T3_PICK_START:T3_PICK_PLAIN;
+                    g_costume=t3_arcade_pick_costume(kind,t3_select_id(cursor[0]),g_unlocks.start_costumes);
+                }
                 if(g_select_ball<3u && !ladder) {
                     /* Tekken Ball: the ball's type next, its palettes over the codes the choice leaves idle */
                     chosen[1]=0;ball_phase=1;ball=(ball_roll_t){0,0,1,ball.type};
@@ -1656,6 +1670,10 @@ static void select_flow(uint8_t picks[2],int ladder,int force) {
     }
     picks[0]=(uint8_t)t3_select_id(cursor[0]);
     picks[1]=(uint8_t)t3_select_id(cursor[1]);
+    if(ladder && !chosen[0])g_costume=0;   /* time ran out: the cursor's character, costume 0 */
+#if defined(T3_LADDER_SELFTEST_KEY)
+    if(ladder) {picks[0]=(uint8_t)(T3_LADDER_SELFTEST_KEY>>2);g_costume=(uint8_t)(T3_LADDER_SELFTEST_KEY&3);}
+#endif
     if(g_select_ball<3u)g_select_ball=ball.type;   /* Tekken Ball: the type chosen (or shown when time ran out) */
     if(ladder)ladder_start();
     else if(!(g_arg[ARG_LADDER]&LADDER_CHALLENGE))g_arg[ARG_LADDER]=0;   /* a challenger keeps the run */
@@ -2253,6 +2271,8 @@ int main(void) {
     if(got_arg && (arg_bytes==BOOT_ARG_BYTES || arg_bytes==BOOT_ARG_BYTES+sizeof g_team_handoff)) {
         __builtin_memcpy(g_arg,arg,sizeof g_arg);
         if(arg_bytes>BOOT_ARG_BYTES)__builtin_memcpy(&g_team_handoff,arg+BOOT_ARG_BYTES,sizeof g_team_handoff);
+        g_costume=(uint8_t)(g_arg[ARG_PICK0]>>ARG_COSTUME_SHIFT);
+        g_arg[ARG_PICK0]&=ARG_PICK_ID;g_arg[ARG_PICK1]&=ARG_PICK_ID;
     }
     else g_arg[0]=0;                                  /* cold boot: the title first */
 #if defined(T3_VS_SCREEN)
@@ -2318,7 +2338,7 @@ int main(void) {
     if(g_arg[0]==PHASE_ENDING) {
         /* A cleared run (FUN_800B2350): the clear marks and its steps, then the run's statistics update. */
         const unsigned winner=g_arg[ARG_PICK0]==T3_LADDER_TRUE_OGRE?T3_LADDER_OGRE:g_arg[ARG_PICK0];
-        t3_unlocks_arcade_clear(&g_unlocks,winner,0);
+        t3_unlocks_arcade_clear(&g_unlocks,winner,g_costume);
         t3_unlocks_played(&g_unlocks,winner);unlocks_store();
     }
     unsigned mode=MODE_ARCADE;

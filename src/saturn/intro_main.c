@@ -31,7 +31,7 @@
 #include "boot_arg.h"
 #include "disc.h"
 
-enum { SCREEN_W = 320, SCREEN_H = 224, FADE_IN_FIELDS = 10, FADE_OUT_FIELDS = 20, YOSHIMITSU = 4, DOCTOR_B = 19 };
+enum { SCREEN_W = 320, SCREEN_H = 224, FADE_IN_FIELDS = 10, FADE_OUT_FIELDS = 20 };
 
 static sat_movie_player_t g_player;
 
@@ -78,11 +78,9 @@ static void movie_report(const char* name, sat_result_t status, const sat_movie_
 }
 #endif
 
-/* The ending's file: Doctor B. and True Ogre play Yoshimitsu's and Ogre's movies (ending.ovl's lookup table). */
-static void ending_name(unsigned character, char name[10]) {
-    if (character == DOCTOR_B) character = YOSHIMITSU;
-    if (character == T3_LADDER_TRUE_OGRE) character = T3_LADDER_OGRE;
-    const char text[10] = {'E', 'N', 'D', (char)('0' + character / 10u % 10u), (char)('0' + character % 10u),
+/* The ending's file, ENDnn.MOV for movie n of t3_arcade_ending (ending.ovl's lookup table). */
+static void ending_name(unsigned movie, char name[10]) {
+    const char text[10] = {'E', 'N', 'D', (char)('0' + movie / 10u % 10u), (char)('0' + movie % 10u),
                            '.', 'M', 'O', 'V', 0};
     __builtin_memcpy(name, text, sizeof text);
 }
@@ -114,15 +112,22 @@ int main(void) {
         arg[ARG_PHASE] == PHASE_ENDING) {
         char name[10];
         uint8_t skipped = 0;
-        ending_name(arg[ARG_PICK0], name);
+        const unsigned character = arg[ARG_PICK0] & ARG_PICK_ID, costume = arg[ARG_PICK0] >> ARG_COSTUME_SHIFT;
+        const unsigned movie = t3_arcade_ending(character, costume);
+        ending_name(movie, name);
 #if defined(T3_MOVIE_DIAGNOSTICS) || defined(T3_HW_DIAGNOSTICS)
         sat_movie_stats_t movie_stats = {0};
-        const sat_result_t movie_status = sat_movie_play(&g_player, volume, block, name, &options,
-                                                         &skipped, &movie_stats);
+        sat_result_t movie_status = sat_movie_play(&g_player, volume, block, name, &options,
+                                                   &skipped, &movie_stats);
         movie_report(name, movie_status, &movie_stats);
 #else
-        (void)sat_movie_play(&g_player, volume, block, name, &options, &skipped, 0);
+        sat_result_t movie_status = sat_movie_play(&g_player, volume, block, name, &options, &skipped, 0);
 #endif
+        if (movie_status == SAT_ERR_NOT_FOUND && movie != t3_arcade_ending(character, 0u)) {
+            /* A disc without the costume's ending plays the character's own. */
+            ending_name(t3_arcade_ending(character, 0u), name);
+            (void)sat_movie_play(&g_player, volume, block, name, &options, &skipped, 0);
+        }
         SAT_PANIC_IF_ERROR(sat_exec(volume, "MENU.BIN", arg, BOOT_ARG_BYTES));
         for (;;) {}
     }

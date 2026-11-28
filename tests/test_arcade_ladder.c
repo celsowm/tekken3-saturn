@@ -38,6 +38,17 @@ int main(void) {
     CHECK(t3_arcade_level(0)==0 && t3_arcade_level(9)==9 && t3_arcade_level(12)==9);
     CHECK(t3_continue_digit(T3_CONTINUE_FIELDS)==9 && t3_continue_digit(720)==9 && t3_continue_digit(719)==8);
     CHECK(t3_continue_digit(1)==1 && t3_continue_digit(0)==1);
+    /* Costumes: the second button is costume 1; Start is costume 2 only with the character's Start-costume bit
+     * (the default mask is Law's), else 0. */
+    CHECK(t3_arcade_pick_costume(T3_PICK_SECOND,8u,2u)==1u && t3_arcade_pick_costume(T3_PICK_PLAIN,1u,2u)==0u);
+    CHECK(t3_arcade_pick_costume(T3_PICK_START,1u,2u)==2u && t3_arcade_pick_costume(T3_PICK_START,8u,2u)==0u);
+    CHECK(t3_arcade_pick_costume(T3_PICK_START,8u,2u|0x100u)==2u);
+    CHECK(t3_arcade_opponent_costume(0u,5u)==0u && t3_arcade_opponent_costume(2u,5u)==1u);
+    CHECK(t3_arcade_opponent_costume(1u,T3_LADDER_OGRE)==0u && t3_arcade_opponent_costume(1u,T3_LADDER_TRUE_OGRE)==0u);
+    /* Endings: Tiger and Panda have their own movies, Doctor B. and True Ogre borrow theirs. */
+    CHECK(t3_arcade_ending(8u,2u)==T3_ENDING_TIGER && t3_arcade_ending(8u,1u)==8u);
+    CHECK(t3_arcade_ending(11u,1u)==T3_ENDING_PANDA && t3_arcade_ending(11u,0u)==11u);
+    CHECK(t3_arcade_ending(19u,0u)==4u && t3_arcade_ending(T3_LADDER_TRUE_OGRE,0u)==T3_LADDER_OGRE);
     if(!g_failed)printf("arcade ladder ok\n");
     return g_failed;
 }

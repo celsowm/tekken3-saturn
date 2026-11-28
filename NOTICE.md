@@ -17,7 +17,9 @@ implementation of Tekken3Remake.
   licensed under PolyForm Noncommercial 1.0.0 and carries the required notice
   "Copyright (c) 2026 n0madic". It is pinned under `third_party/Tekken3Remake` as a separate Git submodule. The upstream license and notices still apply to its checkout and adapted code.
 - **Original engine adaptations**: `src/game/arcade_ladder.c` (the arcade ladder
-  of ArcadeBuildLadder and its `x·5 + 1` draws, from `docs/research/code/modes.md`),
+  of ArcadeBuildLadder and its `x·5 + 1` draws, from `docs/research/code/modes.md`; the costume
+  pick, the opponents' costume and the costume endings in `src/game/arcade_ladder.h`, from
+  `docs/research/code/modes.md` and `docs/research/formats/sound-and-video.md` "Movie table"),
   `src/game/team_fill.c` (team selection from `tools/research/screens_sim.py`,
   FUN_800B2724), `src/game/team_battle.c` (team progression and health
   recovery from `remake/core/game/mode_rules.gd` and `remake/core/fight/round_flow.gd`),

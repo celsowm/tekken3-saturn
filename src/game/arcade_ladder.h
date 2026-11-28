@@ -19,6 +19,28 @@ enum {
  * bosses, 9 Heihachi (Jin for a Heihachi player), 10 Ogre. */
 void t3_arcade_ladder(uint32_t seed,unsigned player,uint32_t roster,uint8_t out[T3_LADDER_FIGHTS]);
 
+/* Costumes (modes.md, character select and #arcade-ladder). A pick is plain (costume 0), second (costume 1) or the
+ * Start costume (2, when the character's bit is set in the Start-costume mask, else 0). */
+enum { T3_PICK_PLAIN=0, T3_PICK_SECOND=1, T3_PICK_START=2,
+       T3_ENDING_TIGER=21, T3_ENDING_PANDA=22 };
+static inline uint8_t t3_arcade_pick_costume(unsigned pick,unsigned character,uint32_t start_mask) {
+    if(pick==T3_PICK_SECOND)return 1u;
+    return (uint8_t)(pick==T3_PICK_START && character<32u && (start_mask>>character&1u)?2u:0u);
+}
+/* Ladder opponents wear costume 1 when the player's costume is not 0; Ogre and True Ogre always 0. */
+static inline uint8_t t3_arcade_opponent_costume(unsigned player_costume,unsigned opponent) {
+    return (uint8_t)((player_costume&3u) && opponent!=T3_LADDER_OGRE && opponent!=T3_LADDER_TRUE_OGRE);
+}
+/* The ending movie of a cleared run (ending.ovl's lookup by character * 4 + costume): Tiger (Eddy, costume 2) and
+ * Panda (Kuma, costume 1) have their own; Doctor B. plays Yoshimitsu's and True Ogre Ogre's. */
+static inline unsigned t3_arcade_ending(unsigned character,unsigned costume) {
+    if(character==8u && costume==2u)return T3_ENDING_TIGER;
+    if(character==11u && costume==1u)return T3_ENDING_PANDA;
+    if(character==19u)return 4u;
+    if(character==T3_LADDER_TRUE_OGRE)return T3_LADDER_OGRE;
+    return character;
+}
+
 /* The CPU level of ladder fight `fight` (0-9). */
 static inline uint8_t t3_arcade_level(unsigned fight) {return (uint8_t)(fight<T3_LADDER_FIGHTS?fight:T3_LADDER_FIGHTS-1u);}
 

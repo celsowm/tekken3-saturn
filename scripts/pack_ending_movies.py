@@ -6,7 +6,10 @@ The original picks the winner's ending through the movie descriptors of ending.o
 uses descriptor 3 + c, whose sector row is an STR movie of TEKKEN3.XAS, played to the descriptor's
 last frame. On the USA disc rows 1-20 are the twenty ending STRs in disc order (psx_movie.py), so
 character c plays STR c, except that 17 and 18 swap rows. Doctor B. and True Ogre reuse
-Yoshimitsu's and Ogre's movies; INTRO.BIN maps them, so only END00-END18 are written. Each movie
+Yoshimitsu's and Ogre's movies; INTRO.BIN maps them, so only END00-END18 are written. The two
+costume endings are END21 (Tiger, Eddy's costume 2: descriptor 22, row 20, STR 19) and END22
+(Panda, Kuma's costume 1: descriptor 23, row 12, Kuma's STR 11 played on to frame 450 with Kuma's
+captions). Each movie
 goes through pack_intro_video.py's path: ffmpeg decodes it, LibSaturn's satmovie.py encodes Cinepak
 and IMA ADPCM, and its XA sound is lined up with its first frame. The captions the original draws
 over five endings (ending_captions.py) are burnt into the frames.
@@ -30,7 +33,9 @@ from pack_intro_video import SECTORS_PER_SECOND, audio_start_seconds, satmovie_m
 # Character -> (STR index on the USA disc, last frame of its descriptor), from the USA ending.ovl table.
 ENDINGS = {0: (0, 640), 1: (1, 451), 2: (2, 816), 3: (3, 686), 4: (4, 522), 5: (5, 741), 6: (6, 724),
            7: (7, 673), 8: (8, 800), 9: (9, 817), 10: (10, 824), 11: (11, 388), 12: (12, 682),
-           13: (13, 640), 14: (14, 716), 15: (15, 540), 16: (16, 818), 17: (18, 1002), 18: (17, 553)}
+           13: (13, 640), 14: (14, 716), 15: (15, 540), 16: (16, 818), 17: (18, 1002), 18: (17, 553),
+           21: (19, 694), 22: (11, 450)}
+CAPTIONS_OF = {22: 11}                  # Panda's ending draws Kuma's caption set
 ENDING_MOVIES = 20
 WIDTH, FULL_HEIGHT = 240, 168           # the opening's picture: 256x224 scaled to 240x168
 
@@ -65,7 +70,8 @@ def pack(sat, image, lba, movies, sectors, character, quality, out, work, overla
     size = picture(movie)
     frame_us = round((movie.last - movie.first + 1) / SECTORS_PER_SECOND / movie.frames * 1e6)
     avi = work / f'end{character:02d}.avi'
-    encode(sat, stream, size, quality, avi, ending_captions.captions_for(character, work / 'captions', overlay))
+    encode(sat, stream, size, quality, avi,
+           ending_captions.captions_for(CAPTIONS_OF.get(character, character), work / 'captions', overlay))
     frames = sat.split_frames(avi, work)[:last]
     for frame in frames:
         if sat.check_frame(frame) != size:

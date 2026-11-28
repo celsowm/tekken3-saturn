@@ -2355,6 +2355,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     if(T3_LADDER_SELFTEST)
         target_compile_definitions(tekken3_saturn PRIVATE T3_LADDER_SELFTEST=1)
         target_compile_definitions(tekken3_menu PRIVATE T3_LADDER_SELFTEST_STAGE=${T3_LADDER_SELFTEST_STAGE})
+        # The run's fighter and costume as character * 4 + costume (34 is Tiger, 45 Panda); empty for the pick.
+        set(T3_LADDER_SELFTEST_KEY "" CACHE STRING "Test builds: the arcade run's costume key")
+        if(NOT T3_LADDER_SELFTEST_KEY STREQUAL "")
+            target_compile_definitions(tekken3_menu PRIVATE T3_LADDER_SELFTEST_KEY=${T3_LADDER_SELFTEST_KEY}u)
+        endif()
     endif()
     # Whole fields wasted after each image, to stand in for a slower console.
     set(T3_SLOW_IMAGE_FIELDS "0" CACHE STRING "Fields wasted per image to imitate a slower console")

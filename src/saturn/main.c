@@ -925,7 +925,7 @@ static uint8_t g_ladder,g_seed[4],g_carry[3];
 #if defined(T3_OGRE_SCENE)
 #include "saturn/vdp2_color_offset.h"
 /* PHASE_OGRE: the player's character while the scene shows the stage-9 boss in its place, 0xFF otherwise. */
-static uint8_t g_scene_player=0xFFu;
+static uint8_t g_scene_player=0xFFu,g_scene_costume;
 #define SCENE_ON() (g_scene_player!=0xFFu)
 #define SCENE_PHASE PHASE_OGRE
 #else
@@ -1174,6 +1174,7 @@ uint32_t g_t3_vdp1_peak[2];
  * the previous one left in VRAM, CRAM and Sound RAM. */
 
 static uint8_t g_picks[2]={0,1};
+static uint8_t g_costumes[2];   /* an arcade ladder's costumes, carried in the picks' top bits (boot_arg.h) */
 static t3_team_handoff_t g_team_handoff;
 #if defined(T3_PRACTICE_FONT)
 typedef struct {const uint8_t* blob;uint32_t size;unsigned character[2];} command_view_t;
@@ -1185,7 +1186,8 @@ static int command_view_line(void* context,unsigned column,unsigned index,const 
 
 static void restart_program(uint8_t phase) {
     sat_cdfs_volume_t* volume;
-    const uint8_t arg[BOOT_ARG_BYTES]={phase,g_picks[0],g_picks[1],g_arcade_stage,(uint8_t)(g_show_profiler|(g_practice<<1)|(g_run_mode<<2)|(g_music_off<<4)|g_menu_flags),
+    const uint8_t arg[BOOT_ARG_BYTES]={phase,(uint8_t)(g_picks[0]|g_costumes[0]<<ARG_COSTUME_SHIFT),
+        (uint8_t)(g_picks[1]|g_costumes[1]<<ARG_COSTUME_SHIFT),g_arcade_stage,(uint8_t)(g_show_profiler|(g_practice<<1)|(g_run_mode<<2)|(g_music_off<<4)|g_menu_flags),
         g_wins,(uint8_t)(g_run_seconds>>8),(uint8_t)g_run_seconds,g_seed[0],g_seed[1],g_seed[2],g_seed[3],
         g_ladder,g_carry[0],g_carry[1],g_carry[2]};
 #if defined(T3_ADX_MUSIC)
@@ -1262,7 +1264,7 @@ static void ladder_step(const sat_pad_state_t* pad0,const sat_pad_state_t* pad1)
         g_ladder_wait+=fields;
         if(g_ladder_wait<LADDER_RESULT_FIELDS && !(pad0->pressed&SAT_PAD_START))return;
         if(g_game.winner<0)restart_program(PHASE_SELECT);          /* a draw: the challenge again */
-        if(g_game.winner==1) {g_picks[0]=g_picks[1];g_ladder|=LADDER_SWAP;}
+        if(g_game.winner==1) {g_picks[0]=g_picks[1];g_costumes[0]=g_costumes[1];g_ladder|=LADDER_SWAP;}
         else g_ladder&=(uint8_t)~LADDER_SWAP;
         g_ladder&=(uint8_t)~LADDER_CHALLENGE;
         restart_program(PHASE_SELECT);
@@ -1357,7 +1359,8 @@ static void enter_fight_phase(void) {
     const uint32_t arg_bytes=boot_arg()?g_boot_arg_bytes:0u;
     const int restarted=arg_bytes==BOOT_ARG_BYTES || arg_bytes==BOOT_ARG_BYTES+sizeof g_team_handoff;
     if(restarted) {
-        g_picks[0]=arg[1];g_picks[1]=arg[2];g_arcade_stage=arg[3];g_show_profiler=arg[4]&1u;T3_READ_PRACTICE(arg[4]);
+        g_picks[0]=arg[1]&ARG_PICK_ID;g_picks[1]=arg[2]&ARG_PICK_ID;g_arcade_stage=arg[3];
+        g_costumes[0]=(uint8_t)(arg[1]>>ARG_COSTUME_SHIFT);g_costumes[1]=(uint8_t)(arg[2]>>ARG_COSTUME_SHIFT);g_show_profiler=arg[4]&1u;T3_READ_PRACTICE(arg[4]);
         g_run_mode=(arg[4]>>2)&3u;g_music_off=(arg[4]>>4)&1u;g_menu_flags=arg[4]&0xE0u;g_wins=arg[5];g_run_seconds=(uint16_t)((arg[6]<<8)|arg[7]);
         __builtin_memcpy(g_seed,arg+ARG_SEED,sizeof g_seed);
         g_ladder=arg[ARG_LADDER];
@@ -1375,6 +1378,8 @@ static void enter_fight_phase(void) {
         /* The Ogre scene: the player's fighter becomes the stage-9 boss, Heihachi (Jin for a Heihachi player). */
         g_scene_player=g_picks[0];
         g_picks[0]=g_picks[0]==T3_LADDER_HEIHACHI?T3_LADDER_JIN:T3_LADDER_HEIHACHI;
+        g_scene_costume=g_costumes[0];
+        g_costumes[0]=t3_arcade_opponent_costume(g_costumes[0],g_picks[0]);   /* ladder entry 8's costume */
         t3_move_probe_set_scene(1u);
     }
 #endif
@@ -1419,6 +1424,9 @@ static void enter_fight_phase(void) {
     if((g_menu_flags&(ARG_TEAM|ARG_BALL))==ARG_TEAM)
         SAT_PANIC_IF_ERROR(t3_fighter_packs_open_team(g_team_handoff.key[0][g_team_handoff.index[0]],
                                                      g_team_handoff.key[1][g_team_handoff.index[1]]));
+    else if(g_costumes[0]|g_costumes[1])
+        SAT_PANIC_IF_ERROR(t3_fighter_packs_open_team((unsigned)g_picks[0]<<2|g_costumes[0],
+                                                     (unsigned)g_picks[1]<<2|g_costumes[1]));
     else
 #endif
     SAT_PANIC_IF_ERROR(t3_fighter_packs_open(g_picks[0],g_picks[1]));
@@ -2870,7 +2878,7 @@ int main(void) {
             SAT_PANIC_IF_ERROR(sat_vdp2_color_offset_enable(SAT_VDP2_LAYER_ALL,SAT_VDP2_COLOR_OFFSET_A));
             if(frame>=258u || (pad0.pressed&SAT_PAD_START)) {
                 SAT_PANIC_IF_ERROR(sat_vdp2_color_offset_disable(SAT_VDP2_LAYER_ALL));
-                g_picks[0]=g_scene_player;
+                g_picks[0]=g_scene_player;g_costumes[0]=g_scene_costume;
                 restart_program(PHASE_SELECT);
             }
             pad0.pressed=pad1.pressed=0;
