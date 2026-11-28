@@ -9,7 +9,7 @@ character c plays STR c, except that 17 and 18 swap rows. Doctor B. and True Ogr
 Yoshimitsu's and Ogre's movies; INTRO.BIN maps them, so only END00-END18 are written. Each movie
 goes through pack_intro_video.py's path: ffmpeg decodes it, LibSaturn's satmovie.py encodes Cinepak
 and IMA ADPCM, and its XA sound is lined up with its first frame. The captions the original draws
-over four endings are not reproduced.
+over five endings (ending_captions.py) are burnt into the frames.
 
     scripts/pack_ending_movies.py [--only 0 4 ...] [--quality 20] [--out build/ending-movies]
 
@@ -17,11 +17,13 @@ Private output (git-ignored): the movies are game data and never go into git. Co
 with -DT3_LOCAL_ENDING_MOVIES=<out> to put them on the disc.
 """
 import argparse
+import shutil
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
+import ending_captions  # noqa: E402
 import psx_movie  # noqa: E402
 from pack_intro_video import SECTORS_PER_SECOND, audio_start_seconds, satmovie_module  # noqa: E402
 
@@ -38,7 +40,23 @@ def picture(movie):
     return WIDTH, round(FULL_HEIGHT * movie.height / 224 / 4) * 4
 
 
-def pack(sat, image, lba, movies, sectors, character, quality, out, work):
+def encode(sat, stream, size, quality, avi, captions):
+    """Cinepak of the STR; the captions the original draws are burnt in at the source's size before scaling."""
+    if not captions:
+        sat.encode_cinepak(['-f', 'psxstr', '-i', stream], size, quality, avi)
+        return
+    inputs, graph, last = ['-f', 'psxstr', '-i', stream], [], '0:v'
+    for number, (first, end, png, x, y) in enumerate(captions, 1):
+        inputs += ['-i', png]
+        until = '' if end is None else f'*lt(n,{end + 1})'
+        graph.append(f'[{last}][{number}:v]overlay={x}:{y}:enable=\'gte(n,{first}){until}\'[v{number}]')
+        last = f'v{number}'
+    graph.append(f'[{last}]scale={size[0]}:{size[1]}:flags=lanczos[out]')
+    sat.ffmpeg(*inputs, '-an', '-fps_mode', 'passthrough', '-filter_complex', ';'.join(graph), '-map', '[out]',
+               '-pix_fmt', 'rgb24', '-c:v', 'cinepak', '-q:v', quality, '-max_strips', 1, '-skip_empty_cb', 1, avi)
+
+
+def pack(sat, image, lba, movies, sectors, character, quality, out, work, overlay):
     index, last = ENDINGS[character]
     movie = movies[index]
     raw = psx_movie.cut(image, lba, movie, sectors, movies)
@@ -47,7 +65,7 @@ def pack(sat, image, lba, movies, sectors, character, quality, out, work):
     size = picture(movie)
     frame_us = round((movie.last - movie.first + 1) / SECTORS_PER_SECOND / movie.frames * 1e6)
     avi = work / f'end{character:02d}.avi'
-    sat.encode_cinepak(['-f', 'psxstr', '-i', stream], size, quality, avi)
+    encode(sat, stream, size, quality, avi, ending_captions.captions_for(character, work / 'captions', overlay))
     frames = sat.split_frames(avi, work)[:last]
     for frame in frames:
         if sat.check_frame(frame) != size:
@@ -76,20 +94,19 @@ def main():
     sat = satmovie_module(args.libsaturn)
     work = args.out / 'work'
     work.mkdir(parents=True, exist_ok=True)
+    overlay = ending_captions.read_overlay(args.track1)
     handle, image, lba, movies = psx_movie.open_movies(args.track1)
     try:
         endings = [m for m in movies[:ENDING_MOVIES]]
         if len(movies) < ENDING_MOVIES + 2 or movies[ENDING_MOVIES].frames != 1950:
             raise SystemExit(f'expected twenty endings before the opening, found {len(movies)} movies')
         sectors = max(m.last for m in movies) + 1
-        total = sum(pack(sat, image, lba, movies, sectors, c, args.quality, args.out, work)
+        total = sum(pack(sat, image, lba, movies, sectors, c, args.quality, args.out, work, overlay)
                     for c in (args.only or sorted(ENDINGS)))
     finally:
         image.close()
         handle.close()
-    for leftover in work.iterdir():
-        leftover.unlink()
-    work.rmdir()
+    shutil.rmtree(work)
     print(f'{total / 1048576:.1f} MiB in {args.out}; {len(endings)} ending STRs on the disc')
 
 
