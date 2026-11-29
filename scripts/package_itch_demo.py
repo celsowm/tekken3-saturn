@@ -79,6 +79,22 @@ Unofficial fan project; not affiliated with Bandai Namco. Tekken 3 and its
 characters, artwork and sounds belong to their respective owners.
 See NOTICE.md and LICENSE for code and research attribution.
 '''
+HW_DIAGNOSTIC_README = '''TEKKEN 3 {version} - SEGA SATURN HARDWARE DIAGNOSTIC DISC
+
+This disc is for consoles and loaders (SAROO, Satiator...) where the game shows broken movies or missing
+graphics. It is the full {version} game with diagnostic pages before the intro. Please photograph every
+page and send the photos with your device, its firmware version and your Saturn's region.
+
+1. SYSTEM: the video mode, the CPU caches and a VDP1 test. A red box and "VDP1 OK" on the right should
+   both be visible. Press START.
+2. CD READ TEST (about 2 minutes): the same disc files are read four ways and every sector is checked.
+   Press START.
+3. MOVIE REPORTS: one after each opening movie.
+Then the game goes on as usual: a photo of a fight helps too.
+
+Open music.cue in an emulator, or put music.cue and music.bin on your loader. No BIOS is included.
+Unofficial fan project; not affiliated with Bandai Namco. See NOTICE.md and LICENSE.
+'''
 
 
 def digest(path):
@@ -93,6 +109,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--build', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
+    parser.add_argument('--hw-diagnostic', action='store_true',
+                        help='package a T3_HW_DIAGNOSTICS disc (docs/HW_DIAGNOSTIC_DISC.md) with its own README')
     args = parser.parse_args()
     build, out = args.build.resolve(), args.out.resolve()
     if (ROOT / 'build').resolve() not in out.parents:
@@ -108,11 +126,15 @@ def main():
     if missing is None or missing:
         parser.error('not the full game (scripts/play_mednafen.py would refuse it): '
                      + ('; '.join(missing) if missing else 'no staged disc root'))
+    is_diagnostic = (build / 'disc/tekken3_saturn.iso_root/DIAGSUM.BIN').exists()
+    if is_diagnostic != args.hw_diagnostic:
+        parser.error('a T3_HW_DIAGNOSTICS disc needs --hw-diagnostic, and only it' if is_diagnostic
+                     else '--hw-diagnostic, but the disc has no DIAGSUM.BIN')
     files = {'music.cue': cue, 'music.bin': binary, 'LICENSE': ROOT / 'LICENSE',
              'NOTICE.md': ROOT / 'NOTICE.md'}
     manifest = {'elf_sha256': digest(elf), 'files': {name: digest(path) for name, path in files.items()}}
     with zipfile.ZipFile(out, 'x', zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as archive:
-        archive.writestr('README.txt', README.format(version=version()))
+        archive.writestr('README.txt', (HW_DIAGNOSTIC_README if args.hw_diagnostic else README).format(version=version()))
         archive.writestr('MANIFEST.json', json.dumps(manifest, indent=2) + '\n')
         for name, path in files.items():
             archive.write(path, name)
