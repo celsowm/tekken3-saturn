@@ -50,6 +50,8 @@ def main():
     p.add_argument('--result-start', type=int, default=900, help='field of the START that leaves the result')
     p.add_argument('--type-at', type=int, default=1200, help='field of the first tap on the name entry')
     p.add_argument('--name', default='GON', help='symbols to type; empty for none')
+    p.add_argument('--backup-ram', type=Path,
+                   help='internal Backup RAM image kept across runs: a second run with the same image sees the saves')
     p.add_argument('--dump-range', action='append', default=[],
                    help='ADDRESS:BYTES of guest memory read at the last field (saturn_probe --dump-range)')
     args = p.parse_args()
@@ -70,6 +72,8 @@ def main():
                '--libsaturn', str(args.libsaturn), '--out', str(args.out / 'run'),
                '--frames', str(args.frames), '--timeout', str(args.timeout),
                '--port2', 'none', '--device-script', str(script)] + shots
+    if args.backup_ram:
+        command += ['--backup-ram', str(args.backup_ram)]
     for spec in args.dump_range:
         command += ['--dump-range', spec]
     sys.exit(subprocess.run(command).returncode)

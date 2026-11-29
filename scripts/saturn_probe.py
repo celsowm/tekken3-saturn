@@ -184,6 +184,9 @@ def run(args):
                '--dump-mem', f'{address:#x}:{size}:{out / "diagnostics.bin"}',
                '--screenshot', f'{args.frames - 1}:{out / "screen.png"}',
                '--port-device', '1:pad', '--port-device', f'2:{args.port2}']
+    if getattr(args,'backup_ram',None):
+        # A persistent internal Backup RAM image (Ymir formats a missing one), shared by consecutive runs.
+        command.extend(['--backup-ram',str(args.backup_ram.resolve())])
     for vram_range in getattr(args,'dump_vdp2_vram',[]):
         command.extend(['--dump-vram',vram_range])
     for field in getattr(args,'screenshot_frame',[]):
@@ -420,6 +423,8 @@ def parser():
     p.add_argument('--timeout', type=int, default=120)
     p.add_argument('--port2', choices=('pad', 'none'), default='pad')
     p.add_argument('--device-script', type=Path)
+    p.add_argument('--backup-ram', type=Path,
+                   help='internal Backup RAM image kept across runs (created formatted when missing)')
     p.add_argument('--capture-inputs',action='store_true',help='dump an explicitly instrumented input recording build')
     p.add_argument('--capture-audio',action='store_true',help='capture Ymir SCSP output as private stereo s16le audio')
     p.add_argument('--profile', action='store_true', help='capture PC, cycle, instruction and transfer profiles')

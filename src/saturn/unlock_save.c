@@ -1,5 +1,7 @@
 #include "unlock_save.h"
 static const char name[]="T3UNLOCK";
+#define COMMENT "UNLOCKS"
+_Static_assert(sizeof COMMENT-1u<=SAT_SAVE_COMMENT_MAX,"the BIOS refuses a longer comment, and the save with it");
 sat_result_t t3_unlock_save_load(t3_unlocks_t* out,void* workspace,unsigned bytes){
     if(!out)return SAT_ERR_INVALID_ARG;
     t3_unlocks_init(out);
@@ -14,7 +16,7 @@ sat_result_t t3_unlock_save_store(const t3_unlocks_t* in,void* workspace,unsigne
     uint8_t data[T3_UNLOCK_BYTES];
     if(!t3_unlocks_pack(in,data))return SAT_ERR_INVALID_ARG;
     SAT_TRY(sat_save_init_in(workspace,bytes));
-    const sat_save_record_t record={name,"UNLOCK DATA",SAT_SAVE_ENGLISH,0};
+    const sat_save_record_t record={name,COMMENT,SAT_SAVE_ENGLISH,0};
     SAT_TRY(sat_save_write(SAT_SAVE_INTERNAL,&record,data,sizeof data,1));
     return sat_save_verify(SAT_SAVE_INTERNAL,name,data,sizeof data);
 }
