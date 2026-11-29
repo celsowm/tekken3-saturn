@@ -18,12 +18,18 @@ BIOS, or use a Saturn disc loader. Keep music.bin next to music.cue. A BIOS and
 emulator are not included.
 
 WHAT IS NEW IN {version}
-- SAROO MOVIE FIX: the intro and the other movies read the disc one sector at a time. SAROO
-  feeds its data port from a small FIFO that refills between sectors, and a fast multi-sector
-  read could take stale words from it: picture noise, a half picture and hissing sound. Not yet
-  confirmed on a SAROO (the fix was checked in Mednafen only); please report.
-- TEKKEN BALL: the court's two white side lines no longer climb over the fighters when the
-  camera zooms in; they stay on the sand behind them.
+- ARCADE MODE COMPLETE: the Ogre scene before True Ogre (with its music), the ending
+  captions, the ranking screen after the ending (name entry, page headers, the turning
+  stage), and the unlock progression: clear the arcade to open the hidden fighters, Gon
+  included, and the Start costumes (Tiger for Eddy, Panda for Kuma) with their own endings.
+- COSTUMES: the button you pick a fighter with chooses the costume, as in the original.
+- TEAM BATTLE MODE.
+- The run records and unlocks are now saved to the Saturn's internal memory and kept
+  across power-ons.
+
+WHAT CAME IN V0.5.1
+- SAROO MOVIE FIX: the movies read the disc one sector at a time.
+- TEKKEN BALL: the court's side lines stay on the sand behind the fighters.
 
 WHAT CAME IN V0.5
 - LIT FIGHTERS: every fighter is now shaded with VDP1 Gouraud shading from the stage
@@ -46,20 +52,19 @@ True Ogre, the endings and NEW CHALLENGER), VS MODE, the boot intro and the VS
 screen.
 
 PLAYING
-Press START at the title, then pick a mode. ARCADE, TEKKEN FORCE, TEKKEN BALL, SURVIVAL, TIME ATTACK and PRACTICE
-are one player; VS MODE is two players (connect a second controller first).
+Press START at the title, then pick a mode. ARCADE, TEAM BATTLE, TEKKEN FORCE, TEKKEN BALL, SURVIVAL, TIME ATTACK
+and PRACTICE are one player; VS MODE is two players (connect a second controller first).
 Saturn pad: D-pad moves, X/Y punches, A/B kicks, L guard, R crouch, C jump.
 In OPTION MODE, UP/DOWN picks a row and LEFT/RIGHT changes it: DEBUG shows a
 performance report, MUSIC turns the CD music off.
 Example Mednafen keys: arrows move, A/S punch, Z/X kick, C jump, Q guard,
 W crouch, Return START. Set these in your emulator.
 
-Not in yet: Team Battle, the staff roll, the ending captions, the Ogre cutscene,
-costumes and the ranking screen.
+Not in yet: the staff roll (a closing screen stands in for it).
 
 SAVED DATA
-Tekken Force's keys and high score, Doctor B., and the best Survival and Time Attack
-results are saved to the Saturn's internal memory (a few free blocks; it never
+Tekken Force's keys and high score, Doctor B., the best Survival and Time Attack
+results, the arcade ranking and the unlocked fighters and costumes are saved to the Saturn's internal memory (a few free blocks; it never
 formats the memory).
 
 REAL SATURN

@@ -3,6 +3,16 @@
 Real Saturns show speed and music faults that emulators do not; see
 [REAL_HARDWARE.md](REAL_HARDWARE.md).
 
+## V0.6: arcade complete, Team Battle
+
+The arcade work since V0.5.1 (`cd444e1..f509355`, detail in [ARCADE_MODE.md](ARCADE_MODE.md)): the Ogre scene and its music, the burnt-in
+ending captions, the ranking screen with name entry and the GON code, unlock progression, costumes and the Tiger and Panda endings, the
+saves that now persist, and Team Battle ([TEAM_BATTLE_RESULTS.md](TEAM_BATTLE_RESULTS.md)). The release disc is `build/saturn` with the
+normal configuration (no selftest or probe options). Before packaging, it was cold-booted on Ymir through the US BIOS
+(`ymir_cold_boot.py --setup`), and the intro played. `package_itch_demo.py --build build/saturn --out build/itch-v0.6.zip` gave
+609,373,490 bytes, SHA-256 `a4a40544...eed01464`. The benchmark fight was not re-run; the fight code is unchanged except for the costume
+packs. It has not been run on a real Saturn.
+
 ## V0.5.1: SAROO movie read, Tekken Ball court lines
 
 Two fixes on the V0.5 sources, no frame-rate change intended (the benchmark fight was not re-run; the fight code is untouched).
