@@ -2309,6 +2309,9 @@ int main(void) {
     }
 #endif
     (void)t3_unlock_save_load(&g_unlocks,g_save_workspace,sizeof g_save_workspace);
+#if defined(T3_UNLOCK_PROBE_CLEARED)
+    g_unlocks.cleared|=T3_UNLOCK_PROBE_CLEARED;   /* test builds: earlier clears, so the next one reaches a late step */
+#endif
 #if defined(T3_BALL_PROGRAM)
     {
         t3_ball_choice_t played={0};

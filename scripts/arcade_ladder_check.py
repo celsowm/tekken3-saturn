@@ -44,6 +44,7 @@ def main():
     p.add_argument('--select-after', type=int,
                    help='field of port 1 START that skips the ranking after the closing screen; the title, ARCADE MODE '
                         'and the select screen follow, to see which characters the clear unlocked')
+    p.add_argument('--backup-ram', type=Path, help='internal Backup RAM image kept across runs')
     p.add_argument('--dump-range', action='append', default=[],
                    help='ADDRESS:BYTES of guest memory read at the last field (saturn_probe --dump-range)')
     p.add_argument('--capture-audio', action='store_true',
@@ -81,6 +82,8 @@ def main():
         command += ['--dump-range', spec]
     if args.capture_audio:
         command.append('--capture-audio')
+    if args.backup_ram:
+        command += ['--backup-ram', str(args.backup_ram)]
     sys.exit(subprocess.run(command).returncode)
 
 

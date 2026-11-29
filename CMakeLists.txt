@@ -2343,6 +2343,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     if(NOT T3_RANKING_PROBE STREQUAL "")
         target_compile_definitions(tekken3_menu PRIVATE T3_RANKING_PROBE=${T3_RANKING_PROBE}u)
     endif()
+    # Test builds: these arcade clears (a bit per character id) are added to the saved ones when the menu starts,
+    # so the next clear reaches a late unlock step without playing every run (0xF7FF and a Kuma clear make 16: Tiger).
+    set(T3_UNLOCK_PROBE_CLEARED "" CACHE STRING "Test builds: arcade clears added at start-up, as a hex mask")
+    if(NOT T3_UNLOCK_PROBE_CLEARED STREQUAL "")
+        target_compile_definitions(tekken3_menu PRIVATE T3_UNLOCK_PROBE_CLEARED=${T3_UNLOCK_PROBE_CLEARED}u)
+    endif()
     option(T3_LADDER_SELFTEST "Test builds: every arcade ladder fight counts as won once round 1 has begun" OFF)
     set(T3_LADDER_SELFTEST_STAGE "0" CACHE STRING "Test builds: the ladder fight (0-9) a new run starts at")
     if(T3_FIGHTER_PACKS)
