@@ -19,6 +19,10 @@ void t3_sim_count(unsigned stage);
 void t3_sim_tick_begin(uint32_t field,uint32_t tick);
 void t3_sim_tick_end(void);
 void t3_sim_init(void);
+/* T3_SIM_PROFILE_LITE (the frame timeline's tick parts): profiling only while
+ * on, and each stage's inclusive Slave FRT ticks, every actor together. */
+void t3_sim_profile_enable(int on);
+void t3_sim_profile_totals(uint32_t inclusive[T3_SIM_STAGES],uint32_t* ticks);
 #define T3_SIM_IMPL(name) name##_profile_impl
 #define T3_SIM_WRAP(type,name,stage,params,args) \
     type name params { \

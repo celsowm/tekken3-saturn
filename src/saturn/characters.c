@@ -63,6 +63,26 @@ extern const t3_compiled_plan_t t3_compiled_plan;
 #include "saturn/parallel.h"
 #endif
 
+#if defined(T3_POSE_HELPER)
+#include "pose_helper.h"
+#if !defined(T3_PROJECT_POLL_PARTS)
+#define T3_PROJECT_POLL_PARTS 4u
+#endif
+#if !defined(T3_SKIN_POLL_VERTICES)
+#define T3_SKIN_POLL_VERTICES 96u
+#endif
+#endif
+
+/* The Master's calls pass a flag so that project_original serves the Slave's pose job
+ * between parts; without the helper there is no extra argument (Work RAM High is tight). */
+#if defined(T3_POSE_HELPER)
+#define MASTER_PARAM ,int master
+#define MASTER_ARG(x) ,x
+#else
+#define MASTER_PARAM
+#define MASTER_ARG(x)
+#endif
+
 #define DT_Q16 (SAT_FX16_ONE / T3_HZ)
 #define FADE_Q16 (SAT_FX16_ONE / 10)
 #ifndef T3_ACTOR_COUNT
@@ -1854,7 +1874,11 @@ static void note_worker_write(const fused_actor_context_t* context,const actor_t
     if(end>shared->written_end)shared->written_end=end;
 }
 
-static int project_original(const fused_actor_context_t* context,actor_t* actor) {
+#if defined(T3_POSE_HELPER)
+static void serve_pose_helper(void) {(void)t3_pose_helper_serve();}
+#endif
+/* master: running on the Master, which takes the Slave's pose job between parts. */
+static int project_original(const fused_actor_context_t* context,actor_t* actor MASTER_PARAM) {
     const unsigned n=(unsigned)(actor-g_actors);
     /* The worker can retain cached data from the previous image. Read the
      * published camera and joint snapshot through the shared alias. */
@@ -1877,8 +1901,14 @@ static int project_original(const fused_actor_context_t* context,actor_t* actor)
 #endif
     note_worker_write(context,actor,raw,actor->original_mesh.vertex_count*(uint32_t)sizeof(*raw));
     note_worker_write(context,actor,geometry->projected,actor->original_mesh.vertex_count*(uint32_t)sizeof(*geometry->projected));
+#if defined(T3_POSE_HELPER)
+    if(!t3_psx_projected_mesh_build_polled(parts,count,&context->original_view,context->original_joints[n],
+            context->original_mask[n],raw,actor->original_mesh.vertex_count,
+            master?serve_pose_helper:NULL,T3_PROJECT_POLL_PARTS))return 0;
+#else
     if(!t3_psx_projected_mesh_build(parts,count,&context->original_view,context->original_joints[n],
             context->original_mask[n],raw,actor->original_mesh.vertex_count))return 0;
+#endif
     for(unsigned i=0;i<actor->original_mesh.vertex_count;++i) {
         const t3_psx_projected_vertex_t* p=&raw[i];
         const int32_t x=(int16_t)(p->xy&0xffffu),y=(int16_t)(p->xy>>16);
@@ -1899,10 +1929,10 @@ static int project_original(const fused_actor_context_t* context,actor_t* actor)
  * camera concatenated; if the concatenation is refused it clears
  * pre_projected and skins to world. */
 static sat_result_t deform_actor(const fused_actor_context_t* context,actor_t* actor,
-        uint32_t first,uint32_t end) {
+        uint32_t first,uint32_t end MASTER_PARAM) {
 #if defined(T3_ORIGINAL_FIGHTER_PROJECTION)
     if(actor->original_active) {
-        if(first==0 && end==actor->vertex_count && project_original(context,actor))return SAT_OK;
+        if(first==0 && end==actor->vertex_count && project_original(context,actor MASTER_ARG(master)))return SAT_OK;
         volatile uint32_t* counters=sat_parallel_uncached_address((void*)g_t3_original_projected_fallbacks);
         ++counters[actor-g_actors];
         original_projection_disable(actor);
@@ -1926,16 +1956,44 @@ static sat_result_t deform_actor(const fused_actor_context_t* context,actor_t* a
         sat_mat4_t* clip=g_clip_joints[actor-g_actors];
         note_worker_write(context,actor,actor->projected+first,(end-first)*(uint32_t)sizeof(*actor->projected));
         if(sat_skin_clip_joints(actor->joints,T3_JOINT_COUNT,&placement,
-                &g_geometry_batch.view_proj,clip)==SAT_OK &&
-           sat_skin_project_range(&actor->asset->skin,clip,T3_JOINT_COUNT,first,end-first,
+                &g_geometry_batch.view_proj,clip)==SAT_OK) {
+            sat_result_t pst=SAT_OK;
+#if defined(T3_POSE_HELPER)
+            if(master) {
+                /* Slices, with the Slave's pose job taken between them. */
+                for(uint32_t at=first;at<end && pst==SAT_OK;) {
+                    const uint32_t n=end-at<T3_SKIN_POLL_VERTICES?end-at:T3_SKIN_POLL_VERTICES;
+                    pst=sat_skin_project_range(&actor->asset->skin,clip,T3_JOINT_COUNT,at,n,
+                        (int16_t)g_geometry_batch.width,(int16_t)g_geometry_batch.height,
+                        actor->projected,T3_VERTEX_COUNT);
+                    at+=n;
+                    if(at<end)serve_pose_helper();
+                }
+            } else
+#endif
+            pst=sat_skin_project_range(&actor->asset->skin,clip,T3_JOINT_COUNT,first,end-first,
                 (int16_t)g_geometry_batch.width,(int16_t)g_geometry_batch.height,
-                actor->projected,T3_VERTEX_COUNT)==SAT_OK)
-            return SAT_OK;
+                actor->projected,T3_VERTEX_COUNT);
+            if(pst==SAT_OK)return SAT_OK;
+        }
         actor->instance.pre_projected=0u;
         ++g_t3_skin_screen_fallbacks;
     }
 #endif
     note_worker_write(context,actor,actor->mesh.vertices+first,(end-first)*(uint32_t)sizeof(*actor->mesh.vertices));
+#if defined(T3_POSE_HELPER)
+    if(master) {
+        sat_result_t dst=SAT_OK;
+        for(uint32_t at=first;at<end && dst==SAT_OK;) {
+            const uint32_t n=end-at<T3_SKIN_POLL_VERTICES?end-at:T3_SKIN_POLL_VERTICES;
+            dst=sat_skin_deform_range_placed(&actor->asset->skin,actor->joints,T3_JOINT_COUNT,at,
+                n,actor->mesh.vertices,actor->mesh.vertex_cap,&placement);
+            at+=n;
+            if(at<end)serve_pose_helper();
+        }
+        return dst;
+    }
+#endif
     return sat_skin_deform_range_placed(&actor->asset->skin,actor->joints,T3_JOINT_COUNT,first,
         end-first,actor->mesh.vertices,actor->mesh.vertex_cap,&placement);
 }
@@ -1970,7 +2028,7 @@ static int skin_to_world_after(sat_result_t st,const fused_actor_context_t* cont
 #endif
     actor->instance.pre_projected=0u;
     ++g_t3_skin_screen_fallbacks;
-    return deform_actor(context,actor,0,actor->vertex_count)==SAT_OK;
+    return deform_actor(context,actor,0,actor->vertex_count MASTER_ARG(0))==SAT_OK;
 #else
     (void)st;(void)context;(void)actor;
     return 0;
@@ -1990,6 +2048,13 @@ static void prepare_actor_range(void* opaque,uint32_t begin,uint32_t end) {
         const uint16_t skin_started=sat_time_frc();
 #endif
         const uint32_t lead=i==1u?context->lead:0u;
+        /* A lead covering the whole actor leaves nothing to the worker (the
+         * Master prepares it alone, prepare_with_worker). */
+#if defined(T3_MASTER_WHOLE_ACTOR)
+        const int skip=i==1u && lead>=actor->vertex_count;
+#else
+        const int skip=0;
+#endif
 #if defined(T3_FIGHTER_HAND_VARIANTS)
         {
             fused_actor_context_t* shared=sat_parallel_uncached_address(context);
@@ -1997,7 +2062,7 @@ static void prepare_actor_range(void* opaque,uint32_t begin,uint32_t end) {
                 (sat_skin_asset_t*)(uintptr_t)&actor->asset->skin,shared->hand_variant[i]);
         }
 #endif
-        sat_result_t st=deform_actor(context,actor,lead,actor->vertex_count);
+        sat_result_t st=skip?SAT_OK:deform_actor(context,actor,lead,actor->vertex_count MASTER_ARG(i==0u));
 #if !defined(T3_SKIN_TO_SCREEN)
         /* Screen projection: the Master submits actor 1's faces, so the
          * worker never reads the Master's share (see settle_lead). */
@@ -2130,7 +2195,7 @@ static sat_result_t settle_lead(actor_t* worker,sat_result_t lead_result) {
     if(st!=SAT_OK || (lead_result==SAT_OK && worker->instance.pre_projected))return st;
     worker->instance.pre_projected=0u;
     ++g_t3_skin_screen_fallbacks;
-    return deform_actor(&g_fused_actors,worker,0,worker->vertex_count);
+    return deform_actor(&g_fused_actors,worker,0,worker->vertex_count MASTER_ARG(1));
 }
 #endif
 
@@ -2169,7 +2234,16 @@ static sat_result_t prepare_with_worker(void) {
 #else
     const int whole=!worker->instance.pre_projected;
 #endif
-    const uint32_t lead=whole?0u:worker->vertex_count*g_master_skin_percent/100u;
+    /* With a full Master share, a whole-mesh image is the Master's alone: the
+     * Slave goes straight to its ticks, which bound the image (the Master
+     * waits on them; docs/FRAME_TIMELINE_CONSOLE.md). */
+#if defined(T3_MASTER_WHOLE_ACTOR)
+    const int master_whole=whole && g_master_skin_percent>=100u;
+#else
+    const int master_whole=0;
+#endif
+    const uint32_t lead=master_whole?worker->vertex_count:
+        whole?0u:worker->vertex_count*g_master_skin_percent/100u;
 #else
     const uint32_t lead=worker->vertex_count*g_master_skin_percent/100u;
 #endif
@@ -2179,12 +2253,16 @@ static sat_result_t prepare_with_worker(void) {
     sat_result_t st=g_worker_start();
     if(st!=SAT_OK)return st;
     sat_result_t lead_result=SAT_OK;
+#if defined(T3_MASTER_WHOLE_ACTOR) && !defined(T3_COMPILED_RENDERER)
+    if(master_whole)lead_result=deform_actor(&g_fused_actors,worker,0,worker->vertex_count MASTER_ARG(1));
+    else
+#endif
     if(lead) {
 #if defined(T3_SKIN_TO_SCREEN)
         lead_result=project_lead(&g_fused_actors,worker,lead);
 #else
         fused_actor_context_t* shared=sat_parallel_uncached_address(&g_fused_actors);
-        shared->lead_result=deform_actor(&g_fused_actors,worker,0,lead);
+        shared->lead_result=deform_actor(&g_fused_actors,worker,0,lead MASTER_ARG(1));
         shared->lead_ready=1u;
 #endif
     }
@@ -2197,6 +2275,14 @@ static sat_result_t prepare_with_worker(void) {
     st=shared->written_first<shared->written_end?
         sat_parallel_cache_sync_range((const uint8_t*)&g_actor_geometry[1]+shared->written_first,
             shared->written_end-shared->written_first):SAT_OK;
+#if defined(T3_MASTER_WHOLE_ACTOR) && !defined(T3_COMPILED_RENDERER)
+    if(master_whole) {
+        /* The worker wrote its skipped actor's SAT_OK before worker_ready;
+         * this write comes after it. deform_actor already settled any refusal. */
+        if(st==SAT_OK)g_fused_actors.result[1]=lead_result;
+        return st;
+    }
+#endif
 #if defined(T3_SKIN_TO_SCREEN)
     if(st==SAT_OK && lead && shared->result[1]==SAT_OK)st=settle_lead(worker,lead_result);
 #if defined(T3_MASTER_SKIN_CHECK)

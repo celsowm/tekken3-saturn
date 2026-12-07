@@ -63,8 +63,9 @@ static sat_result_t load_voices(unsigned actor,void* scratch,uint32_t scratch_by
     const t3_fighter_pack_t* pack=t3_fighter_pack(actor);
     const uint32_t pcm_bytes=t3_fighter_pack_section_bytes(actor,T3_PACK_PCM);
     uint32_t window=0,window_bytes=0;
+    unsigned i=0;
     SAT_TRY(t3_fighter_pack_read(actor,T3_PACK_VOICES,0,rows,pack->voice_count*sizeof rows[0]));
-    for(unsigned i=0;i<pack->voice_count;++i) {
+    for(;i<pack->voice_count;++i) {
         if(!window_bytes || rows[i][1]<window || rows[i][1]+rows[i][2]>window+window_bytes) {
             uint32_t want=pcm_bytes-rows[i][1];
             if(want>scratch_bytes)want=scratch_bytes;
@@ -74,10 +75,14 @@ static sat_result_t load_voices(unsigned actor,void* scratch,uint32_t scratch_by
         }
         const sat_sound_desc_t desc={(const uint8_t*)scratch+(rows[i][1]-window),rows[i][2],
                                      rows[i][3],0,0,SAT_AUDIO_PCM_S8,0,0,0};
-        SAT_TRY(sat_sound_create(&g_voice[actor][i],&desc));
+        /* Paul and Nina's voices together outgrow Sound RAM: the second fighter keeps the voices that fit
+         * (a missing one stays silent) instead of the fight stopping before it starts. */
+        const sat_result_t st=sat_sound_create(&g_voice[actor][i],&desc);
+        if(st==SAT_ERR_CAPACITY)break;
+        SAT_TRY(st);
         g_voice_code[actor][i]=(uint16_t)rows[i][0];
     }
-    g_voice_count[actor]=(uint8_t)pack->voice_count;
+    g_voice_count[actor]=(uint8_t)i;
     return SAT_OK;
 }
 #endif
@@ -93,9 +98,10 @@ sat_result_t t3_sfx_init(void* scratch, uint32_t scratch_bytes) {
     if((st=sat_cdfs_lookup(volume,T3_SFX_FILE,&file))!=SAT_OK)return st;
     if(file.size!=T3_SFX_FILE_BYTES)return SAT_ERR_VERSION;
     if((st=sat_audio_init())!=SAT_OK)return st;
-#if defined(T3_BALL_PROGRAM) && !defined(T3_ADX_MUSIC)
-    /* The Ball's sounds (BSFX.BIN) and both voice packs outgrow the resident area by about 16 KB. Its music is CD-DA,
-     * so no stream is ever opened: the four streaming rings (64 KB) hold sounds instead. */
+#if (defined(T3_BALL_PROGRAM) && !defined(T3_ADX_MUSIC)) || defined(T3_FORCE_PROGRAM)
+    /* Ball and Force use CD-DA music, so no ADX stream is opened. Their shared effects plus two full voice packs
+     * outgrow the resident area (Force first hits this when a level boss replaces the voiceless grunts): lend all
+     * four unused streaming rings (64 KB) to the resident sounds instead of dropping or downsampling them. */
     if((st=sat_sound_ram_borrow_stream_rings(4u))!=SAT_OK)return st;
 #endif
     for(unsigned i=0;i<T3_SFX_COUNT;++i) {

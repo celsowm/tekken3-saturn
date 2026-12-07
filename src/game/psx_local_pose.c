@@ -97,3 +97,22 @@ int t3_psx_local_pose(const t3_motion_stream_t* s,unsigned frame,
     __builtin_memcpy(out,result,sizeof(result));
     *fk_mask=f;*mask=m;*root_xx=fk[0].m[0][0];return 1;
 }
+int t3_psx_local_pose_direct(const t3_motion_stream_t* s,unsigned frame,
+    const t3_motion_tables_t* spline,
+    const t3_psx_trig_t* trig,const t3_psx_ik_tables_t* ik,
+    t3_motion_cursor_t* cursor,int16_t pose[T3_PSX_POSE_CHANNELS],
+    t3_psx_matrix_t out[T3_PSX_ROTATION_SLOTS],
+    uint32_t* fk_mask,uint32_t* mask,int16_t* root_xx) {
+    int16_t sampled[T3_PSX_POSE_CHANNELS];
+    t3_psx_matrix_t fk[T3_PSX_ROTATION_SLOTS];
+    uint32_t f=0,m=0;
+    if(!s || !s->data || !s->frames || !trig || !ik || !pose || !out ||
+       !fk_mask || !mask || !root_xx)return 0;
+    if(frame>=s->frames)frame=s->frames-1u;
+    /* The miss path of t3_psx_local_pose, writing IK's result straight to out. */
+    if(t3_motion_sample_cursor(s,frame,spline,cursor,sampled)!=1 ||
+       !t3_psx_pose_fk(sampled,trig,fk,&f) ||
+       t3_psx_pose_ik(sampled,ik,fk,f,out,&m)!=1)return 0;
+    __builtin_memcpy(pose,sampled,sizeof(sampled));
+    *fk_mask=f;*mask=m;*root_xx=fk[0].m[0][0];return 1;
+}

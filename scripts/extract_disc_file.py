@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Extract one file from the data track of a mixed-mode Saturn disc (music.cue + music.bin).
+"""Extract one file from the data track of a mixed-mode Saturn disc (tekken3.cue + tekken3.bin).
 
 The data track is MODE1/2352: the 2048 bytes of user data start 16 bytes into each sector. They are
 rewritten as a plain ISO next to the output, read with bsdtar, and the ISO is deleted. Used to get a
 release's boot program (0.BIN, the same bytes as build/<dir>/tekken3_saturn.app.bin) out of a packaged zip:
 
-    scripts/extract_disc_file.py --cue build/v05-video-before/music.cue --name 0.BIN --out build/v05-video-before/0.BIN
+    scripts/extract_disc_file.py --cue build/v05-video-before/tekken3.cue --name 0.BIN --out build/v05-video-before/0.BIN
 """
 import argparse
 import re

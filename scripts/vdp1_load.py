@@ -147,7 +147,7 @@ def main():
     def measure(field):
         dump = args.out / f'vram{field}.bin'
         shot = args.out / f'field{field}.png'
-        subprocess.run([str(args.probe), '--iso', str(args.build / 'disc/music.cue'),
+        subprocess.run([str(args.probe), '--iso', str(args.build / 'disc/tekken3.cue'),
                         '--bin', str(args.build / 'tekken3_saturn.app.bin'), '--bios', str(args.bios),
                         '--frames', str(field), '--device-script', str(devices),
                         '--dump-mem', f'{VDP1_VRAM:#x}:{VRAM_BYTES}:{dump}',

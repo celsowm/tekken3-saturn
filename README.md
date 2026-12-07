@@ -35,7 +35,7 @@ then the title. The fight loads behind the original's pre-fight VS screen, with 
 LibSaturn credit in its bottom line. At the title, connect a second controller for two-player VS or
 leave port 2 empty to fight the CPU as Paul, then press START on controller 1.
 During a match, START resets it. The mixed-mode build is launched from
-`music.cue` so that its stage music track is present.
+`tekken3.cue` so that its stage music track is present.
 
 The generated Paul–Law disc contains retail data and is for local use; it is
 not a publishable itch.io download. A shareable release requires a suitable

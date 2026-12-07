@@ -13,8 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 README = '''TEKKEN 3 {version} - SEGA SATURN FAN PORT (DEMO)
 
 HOW TO PLAY
-Open music.cue in a Saturn emulator (Mednafen, Ymir...) with a compatible Saturn
-BIOS, or use a Saturn disc loader. Keep music.bin next to music.cue. A BIOS and
+Open tekken3.cue in a Saturn emulator (Mednafen, Ymir...) with a compatible Saturn
+BIOS, or use a Saturn disc loader. Keep tekken3.bin next to tekken3.cue. A BIOS and
 emulator are not included.
 
 WHAT IS NEW IN {version}
@@ -92,7 +92,7 @@ page and send the photos with your device, its firmware version and your Saturn'
 3. MOVIE REPORTS: one after each opening movie.
 Then the game goes on as usual: a photo of a fight helps too.
 
-Open music.cue in an emulator, or put music.cue and music.bin on your loader. No BIOS is included.
+Open tekken3.cue in an emulator, or put tekken3.cue and tekken3.bin on your loader. No BIOS is included.
 Unofficial fan project; not affiliated with Bandai Namco. See NOTICE.md and LICENSE.
 '''
 
@@ -117,11 +117,11 @@ def main():
         parser.error('output must be under build/')
     if out.exists():
         parser.error('output already exists')
-    cue, binary = build / 'disc/music.cue', build / 'disc/music.bin'
+    cue, binary = build / 'disc/tekken3.cue', build / 'disc/tekken3.bin'
     elf = build / 'tekken3_saturn.elf'
     cue_text = cue.read_text()
-    if not cue_text.startswith('FILE "music.bin" BINARY\n') or 'TRACK 02 AUDIO' not in cue_text:
-        parser.error('expected mixed-mode CUE pointing to music.bin')
+    if not cue_text.startswith('FILE "tekken3.bin" BINARY\n') or 'TRACK 02 AUDIO' not in cue_text:
+        parser.error('expected mixed-mode CUE pointing to tekken3.bin')
     missing = missing_features(cue)
     if missing is None or missing:
         parser.error('not the full game (scripts/play_mednafen.py would refuse it): '
@@ -130,7 +130,7 @@ def main():
     if is_diagnostic != args.hw_diagnostic:
         parser.error('a T3_HW_DIAGNOSTICS disc needs --hw-diagnostic, and only it' if is_diagnostic
                      else '--hw-diagnostic, but the disc has no DIAGSUM.BIN')
-    files = {'music.cue': cue, 'music.bin': binary, 'LICENSE': ROOT / 'LICENSE',
+    files = {'tekken3.cue': cue, 'tekken3.bin': binary, 'LICENSE': ROOT / 'LICENSE',
              'NOTICE.md': ROOT / 'NOTICE.md'}
     manifest = {'elf_sha256': digest(elf), 'files': {name: digest(path) for name, path in files.items()}}
     with zipfile.ZipFile(out, 'x', zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as archive:

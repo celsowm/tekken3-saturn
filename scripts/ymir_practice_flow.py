@@ -65,7 +65,7 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     pad = args.out / 'practice.pad'
     pad.write_text(script(args.flow))
-    command = [str(args.probe), '--iso', str(args.build / 'disc/music.cue'), '--bin', str(args.build / 'tekken3_saturn.app.bin'),
+    command = [str(args.probe), '--iso', str(args.build / 'disc/tekken3.cue'), '--bin', str(args.build / 'tekken3_saturn.app.bin'),
                '--bios', str(args.bios), '--frames', str(frames), '--out', str(args.out / 'run.json'), '--pad-script', str(pad)]
     for field in shots:
         command += ['--screenshot', f'{field}:{args.out / f"{field}.png"}']

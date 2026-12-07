@@ -27,6 +27,7 @@
 #include "fighter_light.h"
 #include "fight.h"
 #include "sim_profile.h"
+#include "frame_timeline.h"
 #include "tick_clock.h"
 #if defined(T3_CAPTURE_INPUT_TAPE) || defined(T3_REPLAY_INPUT_TAPE)
 #include "input_tape.h"
@@ -42,6 +43,7 @@ static uint8_t g_ball_pad2;   /* a controller in port 2: the mode line's coin pr
 #if defined(T3_VDP1_COVERAGE_PROBE)
 #include "coverage_probe.h"
 #endif
+#include "saturn/dma.h"
 #include "saturn/app.h"
 #include "saturn/color.h"
 #include "saturn/font.h"
@@ -80,6 +82,9 @@ volatile uint32_t g_t3_cached_stage_faces;
 #include "diagnostics.h"
 #include "placement.h"
 #include "move_probe.h"
+#if defined(T3_POSE_HELPER)
+#include "pose_helper.h"
+#endif
 #if defined(T3_FIGHTER_LIGHTING)
 #include "fighter_light.h"
 #endif
@@ -213,7 +218,10 @@ static t3_tick_clock_t g_tick_clock;
  * three ticks behind the simulation. With two, a late image ran its third
  * tick before the capture while the Master waited, which made the next image
  * late too (THIRTY_IMAGE_GATE.md). */
-enum { SIMULATION_TASK=0x101u,SIMULATION_TIMEOUT=60000u,DEFERRED_TICKS=4u };
+#if !defined(T3_DEFERRED_TICKS)
+#define T3_DEFERRED_TICKS 4u
+#endif
+enum { SIMULATION_TASK=0x101u,SIMULATION_TIMEOUT=60000u,DEFERRED_TICKS=T3_DEFERRED_TICKS };
 typedef struct {
     sat_pad_state_t pads[2];
     uint32_t first,count,epoch;
@@ -251,8 +259,14 @@ volatile uint32_t g_t3_slave_sim_wait_ms,g_t3_slave_sim_max_wait_ms;
  * [2] stage tables, [3] stage builds by the Slave, [4] by the Master,
  * [5] the cache purge at simulation entry, [6] its call count, [7] its worst
  * call. Off by default: the probe is a measurement build, never a release. */
+#if defined(T3_SLAVE_FRT_PROBE) || (defined(T3_FIGHTER_PACKS) && defined(T3_VDP2_FLOOR) && !defined(T3_BALL_PROGRAM))
+/* The frame-rate meter reads [0] to [2] and [7] (the Slave's CCR) through the cache-through alias. */
 #if defined(T3_SLAVE_FRT_PROBE)
 volatile uint32_t g_t3_slave_frt[8] __attribute__((section(".wram_l")));
+#else
+volatile uint32_t g_t3_slave_frt[8];
+#endif
+#define T3_SLAVE_FRT_ON 1
 #define SLAVE_FRT_START(name) const uint16_t name=sat_time_frc()
 #define SLAVE_FRT_ADD(slot,name) (g_t3_slave_frt[slot]+=(uint16_t)(sat_time_frc()-(name)))
 #define SLAVE_FRT_COUNT(slot) (++g_t3_slave_frt[slot])
@@ -420,6 +434,65 @@ static uint32_t g_t3_painter_sum, g_t3_emit_sum, g_t3_flush_samples;
 volatile uint32_t g_t3_vdp1_overlap_frames;
 #endif
 static uint32_t g_rate_sample_vblank, g_rate_sample_frames, g_rate_x10;
+#if defined(T3_FIGHTER_PACKS) && defined(T3_VDP2_FLOOR) && !defined(T3_BALL_PROGRAM)
+#define T3_RATE_METER 1
+/* The frame-rate meter (DEBUG report). Per image, in FRT ticks summed over about a second: the wait at the
+ * top of the loop, the waits for the Slave, the time in t3_stage_vdp2_present and sat_end_frame, and the
+ * whole image. The view holds the last second: averages in 0.1 ms, pictures by fields shown, and so on. */
+enum { VIEW_CPU,VIEW_JOIN,VIEW_END,VIEW_TOP,VIEW_LATENCY,VIEW_LATE,VIEW_HOLD,
+       VIEW_SLAVE_TICK=VIEW_HOLD+6,VIEW_SLAVE_PREP,VIEW_SLAVE_STAGE,VIEW_MASTER_TICK,VIEW_SLAVE_CCR,VIEW_COUNT };
+/* view stays at word 14 (scripts/rate_meter_series.py); the Slave's sums follow it. */
+static struct {
+    uint32_t top,join,end,all,images,late,holds[6],latency[2],view[VIEW_COUNT];
+    uint32_t master_tick,master_ticks,slave[3],slave_ticks;
+} g_meter;
+#define g_meter_top g_meter.top
+#define g_meter_join g_meter.join
+#define g_meter_end g_meter.end
+#define g_meter_all g_meter.all
+#define g_meter_images g_meter.images
+#define g_meter_late g_meter.late
+#define g_meter_holds g_meter.holds
+#define g_meter_latency g_meter.latency
+#define g_meter_view g_meter.view
+static uint8_t g_pace=1;
+static uint32_t meter_ticks(void){return (uint32_t)sat_time_ticks();}
+static uint32_t meter_tenth_ms(uint32_t ticks,uint32_t images) {
+    const uint64_t per=(uint64_t)sat_time_frequency_hz()*images;
+    return per?(uint32_t)(((uint64_t)ticks*10000u+per/2u)/per):0u;
+}
+static void meter_snapshot(uint32_t late_swaps) {
+    const uint32_t n=g_meter_images;
+    const uint32_t own=g_meter_all-g_meter_top-g_meter_join-g_meter_end;
+    g_meter_view[VIEW_CPU]=meter_tenth_ms(own,n);
+    g_meter_view[VIEW_JOIN]=meter_tenth_ms(g_meter_join,n);
+    g_meter_view[VIEW_END]=meter_tenth_ms(g_meter_end,n);
+    g_meter_view[VIEW_TOP]=meter_tenth_ms(g_meter_top,n);
+    const uint32_t latency[2]={g_t3_swap_latency_sum,g_t3_swap_latency_count};
+    const uint32_t lc=latency[1]-g_meter_latency[1];
+    g_meter_view[VIEW_LATENCY]=lc?((latency[0]-g_meter_latency[0])*10u+lc/2u)/lc:0u;
+    g_meter_latency[0]=latency[0];g_meter_latency[1]=latency[1];
+    g_meter_view[VIEW_LATE]=late_swaps-g_meter_late;g_meter_late=late_swaps;
+    for(unsigned i=0;i<6u;++i) {
+        const uint32_t h=g_t3_swap_holds[i];
+        g_meter_view[VIEW_HOLD+i]=h-g_meter_holds[i];g_meter_holds[i]=h;
+    }
+    {   /* the Slave's FRT sums, read past the Master's cache; its ticks are timed on its own FRT */
+        const volatile uint32_t* const slave=(const volatile uint32_t*)((uintptr_t)g_t3_slave_frt|0x20000000u);
+        const uint32_t ticks=*(const volatile uint32_t*)((uintptr_t)&g_t3_slave_sim_ticks|0x20000000u);
+        const uint32_t sum[3]={slave[0],slave[1],slave[2]},done=ticks-g_meter.slave_ticks;
+        g_meter_view[VIEW_SLAVE_TICK]=meter_tenth_ms(sum[0]-g_meter.slave[0],done);
+        g_meter_view[VIEW_SLAVE_PREP]=meter_tenth_ms(sum[1]-g_meter.slave[1],n);
+        g_meter_view[VIEW_SLAVE_STAGE]=meter_tenth_ms(sum[2]-g_meter.slave[2],n);
+        for(unsigned i=0;i<3u;++i)g_meter.slave[i]=sum[i];
+        g_meter.slave_ticks=ticks;
+        g_meter_view[VIEW_SLAVE_CCR]=slave[7];
+        g_meter_view[VIEW_MASTER_TICK]=meter_tenth_ms(g_meter.master_tick,g_meter.master_ticks);
+        g_meter.master_tick=g_meter.master_ticks=0;
+    }
+    g_meter_top=g_meter_join=g_meter_end=g_meter_all=g_meter_images=0;
+}
+#endif
 
 
 /* Read by emulator/debugger using the ELF symbol g_t3_diagnostics.
@@ -1361,6 +1434,10 @@ static void enter_fight_phase(void) {
     if(restarted) {
         g_picks[0]=arg[1]&ARG_PICK_ID;g_picks[1]=arg[2]&ARG_PICK_ID;g_arcade_stage=arg[3];
         g_costumes[0]=(uint8_t)(arg[1]>>ARG_COSTUME_SHIFT);g_costumes[1]=(uint8_t)(arg[2]>>ARG_COSTUME_SHIFT);g_show_profiler=arg[4]&1u;T3_READ_PRACTICE(arg[4]);
+#if defined(T3_TL_TEST_DEBUG)
+        g_show_profiler=1u;   /* emulator check of the timeline pages, never on a disc */
+#endif
+
         g_run_mode=(arg[4]>>2)&3u;g_music_off=(arg[4]>>4)&1u;g_menu_flags=arg[4]&0xE0u;g_wins=arg[5];g_run_seconds=(uint16_t)((arg[6]<<8)|arg[7]);
         __builtin_memcpy(g_seed,arg+ARG_SEED,sizeof g_seed);
         g_ladder=arg[ARG_LADDER];
@@ -1529,6 +1606,7 @@ sat_result_t t3_simulation_task_body(const void* input,uint32_t bytes,void* outp
 #endif
         /* T3_SIM_PROFILE times the Slave's ticks; the tick count stands in
          * for the field (the warm-up skips the first 300). */
+        T3_TL(t3_tl_slave_begin(T3_TL_S_TICK));
         t3_sim_tick_begin(view->total_ticks,view->total_ticks);
         const sat_result_t st=t3_move_probe_owned_step(p1,p2,view);
         if(st!=SAT_OK)return st;
@@ -1538,8 +1616,12 @@ sat_result_t t3_simulation_task_body(const void* input,uint32_t bytes,void* outp
         t3_combat_events_tick(view->total_ticks);
         T3_SIM_END(bridge_started);
         t3_sim_tick_end();
+        T3_TL(t3_tl_slave_end());
     }
     SLAVE_FRT_ADD(0,ticks_started);
+#if defined(T3_SLAVE_FRT_ON) && !defined(T3_SLAVE_FRT_PROBE)
+    g_t3_slave_frt[7]=sat_sh2_cache_control();
+#endif
     g_t3_slave_sim_ticks=view->total_ticks;
     ++g_t3_slave_sim_jobs;
     *written=sizeof(*view);
@@ -1576,17 +1658,49 @@ static sat_result_t simulation_wait(sat_parallel_handle_t handle) {
 }
 #endif
 
+#if defined(T3_POSE_HELPER)
+/* Between the Master's own stages while the Slave simulates: take a posted pose job (pose_helper.c). */
+#define T3_POSE_HELP() ((void)t3_pose_helper_serve())
+#else
+#define T3_POSE_HELP() ((void)0)
+#endif
+#if defined(T3_POSE_HELPER) && !defined(T3_SLAVE_SIMULATION_POLL_TICKS)
+/* While the Slave runs its ticks the Master computes the pose jobs it posts
+ * (pose_helper.c), then waits as sat_parallel_wait would. */
+static sat_result_t simulation_wait_helping(sat_parallel_handle_t handle) {
+    uint16_t last=sat_time_frc();
+    uint32_t elapsed=0;
+    for(;;) {
+        const sat_result_t st=sat_parallel_service();
+        if(st!=SAT_OK)return st;
+        if(sat_parallel_done(handle))return sat_parallel_wait(handle,SIMULATION_TIMEOUT);
+        (void)t3_pose_helper_serve();
+        const uint16_t now=sat_time_frc();
+        elapsed+=(uint16_t)(now-last);last=now;
+        if(elapsed>=SIMULATION_TIMEOUT)return sat_parallel_wait(handle,SIMULATION_TIMEOUT);
+    }
+}
+#endif
+
 static sat_result_t simulation_join(sat_parallel_handle_t handle,uint32_t count) {
 #if defined(T3_ADX_MUSIC)
     if(g_adx_due && sat_parallel_service()==SAT_OK && !sat_parallel_done(handle))adx_service_due();
 #endif
     const uint32_t started=sat_time_ms();
+#if defined(T3_RATE_METER)
+    const uint32_t join_started=meter_ticks();
+#endif
 #if defined(T3_SLAVE_SIMULATION_POLL_TICKS)
     sat_result_t st=simulation_wait(handle);
+#elif defined(T3_POSE_HELPER)
+    sat_result_t st=simulation_wait_helping(handle);
 #else
     sat_result_t st=sat_parallel_wait(handle,SIMULATION_TIMEOUT);
 #endif
     g_t3_slave_sim_wait_ms=sat_time_ms()-started;
+#if defined(T3_RATE_METER)
+    g_meter_join+=meter_ticks()-join_started;
+#endif
     if(g_t3_slave_sim_wait_ms>g_t3_slave_sim_max_wait_ms)
         g_t3_slave_sim_max_wait_ms=g_t3_slave_sim_wait_ms;
     if(st==SAT_ERR_TIMEOUT) {
@@ -1600,10 +1714,18 @@ static sat_result_t simulation_join(sat_parallel_handle_t handle,uint32_t count)
     if(written!=sizeof(g_game))return SAT_ERR_VERIFY_FAILED;
     if((st=sat_parallel_release(handle))!=SAT_OK)return st;
     if((st=t3_move_probe_simulation_sync(0))!=SAT_OK)return st;
+    T3_TL(t3_tl_phase(T3_TL_MTICK));
     /* The single-clip bridge has no time-varying generic clip selection.
      * Advance its exact tick count locally; Slave never mutates actor storage. */
+#if defined(T3_RATE_METER)
+    const uint16_t master_tick_started=sat_time_frc();
+#endif
     for(uint32_t i=0;i<count;++i)
         if((st=t3_characters_tick(&g_game))!=SAT_OK)return st;
+#if defined(T3_RATE_METER)
+    g_meter.master_tick+=(uint16_t)(sat_time_frc()-master_tick_started);
+    g_meter.master_ticks+=count;
+#endif
     return SAT_OK;
 }
 
@@ -1644,6 +1766,7 @@ static sat_parallel_handle_t g_prepare_handle;
 extern void t3_prepare_worker_entry(void);
 static sat_result_t prepare_simulation_entry(const void* input,uint32_t bytes,void* output,
         uint32_t capacity,uint32_t* written) {
+    T3_TL(t3_tl_slave_begin(T3_TL_S_PREP));
 #if defined(T3_SLAVE_FRT_PROBE)
     /* W1.1: is the unconditional purge recoverable latency? One FRT tick is
      * 1/28.636 MHz; a field is 3,728 ticks. */
@@ -1661,9 +1784,20 @@ static sat_result_t prepare_simulation_entry(const void* input,uint32_t bytes,vo
     SLAVE_FRT_START(prep_started);
     t3_prepare_worker_entry();
     SLAVE_FRT_ADD(1,prep_started);
+    T3_TL(t3_tl_slave_end());
     const sat_result_t st=t3_simulation_task_entry(input,bytes,output,capacity,written);
     /* The Master is still drawing; its camera and stage inputs are final. */
+#if defined(T3_FRAME_TIMELINE)
+    if(st==SAT_OK && g_stage_on_worker) {
+        t3_tl_slave_begin(T3_TL_S_STAGE);
+        const sat_result_t stage=stage_worker();
+        t3_tl_slave_end();
+        return stage;
+    }
+    return st;
+#else
     return st==SAT_OK && g_stage_on_worker?stage_worker():st;
+#endif
 }
 
 static sat_result_t start_prepare_simulation(void) {
@@ -2168,8 +2302,10 @@ static void prepare_scene(void) {
     if(T3_PERF_MODE!=1) {
         T3_PERF_START(stage_started);
         floor_tiles();
+        T3_POSE_HELP();
         T3_PERF_ADD(stage,stage_started);
         SAT_PANIC_IF_ERROR(t3_characters_render(&g_scene, &g_game));
+        T3_POSE_HELP();
         T3_PERF_START(stage_late_started);
         stage_prepare();
         T3_PERF_ADD(stage,stage_late_started);
@@ -2241,6 +2377,42 @@ static sat_result_t overlay_reservation_selftest(void) {
 
 static void draw_profiler(void) {
     /* Last completed diagnostic snapshot, never partial current-frame data. */
+#if defined(T3_FRAME_TIMELINE)
+    /* Pages 1 and 2 (6 s each, in turn with the report): docs/FRAME_TIMELINE_CONSOLE.md. */
+    if(t3_tl_page()) {
+        SAT_PANIC_IF_ERROR(t3_tl_draw(&g_hud));
+        return;
+    }
+#endif
+#if defined(T3_RATE_METER)
+    /* The frame-rate report: docs/REAL_HARDWARE.md says how to read each value. */
+    {
+        typedef struct {const char* label;uint32_t value;} row_t;
+        enum { LEFT_X=4,RIGHT_X=176,FIRST_Y=66,ROW=12 };
+        const row_t left[]={
+            {"LOOP x10 ",g_rate_x10},{"TICK x10 ",g_tick_rate_x10},{"DROP ",g_t3_diagnostics.discarded_fields},
+            {"PACE ",g_pace},{"CPU ",g_meter_view[VIEW_CPU]},{"SLAVE ",g_meter_view[VIEW_JOIN]},
+            {"END ",g_meter_view[VIEW_END]},{"TOP ",g_meter_view[VIEW_TOP]},{"VDP1 x10 ",g_meter_view[VIEW_LATENCY]},
+            {"LATE ",g_meter_view[VIEW_LATE]},{"FACES ",g_t3_diagnostics.faces_flushed},
+            {"CMD ",g_t3_diagnostics.commands_used}};
+        const row_t right[]={
+            {"F2 ",g_meter_view[VIEW_HOLD+2]},{"F3 ",g_meter_view[VIEW_HOLD+3]},
+            {"F4 ",g_meter_view[VIEW_HOLD+4]},{"F5+ ",g_meter_view[VIEW_HOLD+5]},
+            {"SLV ",g_t3_boot_slave_verified},{"MCCR ",sat_sh2_cache_control()},
+            {"SCCR ",g_meter_view[VIEW_SLAVE_CCR]},{"S TICK ",g_meter_view[VIEW_SLAVE_TICK]},
+            {"S PREP ",g_meter_view[VIEW_SLAVE_PREP]},{"S STG ",g_meter_view[VIEW_SLAVE_STAGE]},
+            {"M TICK ",g_meter_view[VIEW_MASTER_TICK]}};
+        for(unsigned i=0;i<sizeof left/sizeof left[0];++i)
+            SAT_PANIC_IF_ERROR(sat_hud_value(&g_hud,left[i].label,left[i].value,LEFT_X,FIRST_Y+ROW*(int)i));
+        for(unsigned i=0;i<sizeof right/sizeof right[0];++i)
+            SAT_PANIC_IF_ERROR(sat_hud_value(&g_hud,right[i].label,right[i].value,RIGHT_X,FIRST_Y+ROW*(int)i));
+#if defined(T3_PACE_CYCLE)
+        static const char* const names[4]={"","MODO LIVRE","MODO 30 FIXO","MODO 20 FIXO"};
+        SAT_PANIC_IF_ERROR(sat_hud_text(&g_hud,names[g_pace&3u],RIGHT_X,FIRST_Y+ROW*11));
+#endif
+    }
+    return;
+#endif
     SAT_PANIC_IF_ERROR(sat_hud_value(&g_hud, "LOOP x10 ", g_rate_x10, 4, 66));
     SAT_PANIC_IF_ERROR(sat_hud_value(&g_hud, "VDP1 CMD ", g_t3_diagnostics.commands_used, 4, 78));
     SAT_PANIC_IF_ERROR(sat_hud_value(&g_hud, "SCENE FACES ", g_t3_diagnostics.faces_flushed, 4, 90));
@@ -2372,6 +2544,9 @@ static void publish_diagnostics(uint32_t work_started_ms, uint32_t tick_count,
         g_tick_rate_x10=(sample_ticks*sat_video_refresh_hz()*10u+span/2u)/span;
         g_rate_sample_ticks=g_game.total_ticks;
         g_end_frame_avg_ms=g_end_frame_sum_ms/g_rate_sample_frames;
+#if defined(T3_RATE_METER)
+        meter_snapshot(pacing.late_swaps);
+#endif
         g_end_frame_sum_ms=0;
         /* Only while the report shows: normal play sends the CD Block nothing. */
         if(g_show_profiler
@@ -2575,6 +2750,9 @@ int main(void) {
     g_t3_diagnostics=(t3_diagnostics_t){
         .magic=T3_DIAGNOSTICS_MAGIC,.version=T3_DIAGNOSTICS_VERSION};
     SAT_PANIC_IF_ERROR(sat_init(&video));
+#if defined(T3_NO_SCU_DMA)
+    sat_dma_set_enabled(0);   /* TEMPORARY: a console test showed SCU DMA writes landing wrong */
+#endif
 #if defined(T3_FRAME_ON_SUBMIT)
     SAT_PANIC_IF_ERROR(sat_vdp1_set_frame_mode(SAT_VDP1_FRAME_ON_SUBMIT));
 #endif
@@ -2724,6 +2902,9 @@ int main(void) {
 #if defined(T3_FUSED_ACTOR_PREPARATION)
     SAT_PANIC_IF_ERROR(sat_parallel_register_task(PREPARE_SIMULATION_TASK,prepare_simulation_entry));
 #endif
+#if defined(T3_FRAME_TIMELINE)
+    SAT_PANIC_IF_ERROR(t3_tl_start());
+#endif
 #endif
     prev_frame = sat_field_count();
     g_rate_sample_vblank = prev_frame;
@@ -2737,11 +2918,22 @@ int main(void) {
     uint16_t native_loop_started=sat_time_frc();
 #endif
     for (;;) {
+        T3_TL(t3_tl_frame_begin());
 #if defined(T3_BALL_PROGRAM)
         if(g_how_to_pending){g_how_to_pending=0;g_ball_reset=(uint8_t)pause_menu();}
 #endif
         sat_pad_state_t pad0 = {0}, pad1 = {0};
         uint32_t now, elapsed, hz, ticks, work_started_ms;
+#if defined(T3_RATE_METER)
+        const uint32_t meter_started=meter_ticks();
+#if defined(T3_PACE_CYCLE)
+        {   /* TEMPORARY console test: the cadence changes every 8 s and the report names it */
+            static const uint8_t paces[3]={1,2,3};
+            const uint8_t pace=paces[(sat_time_ms()/8000u)%3u];
+            if(pace!=g_pace){g_pace=pace;SAT_PANIC_IF_ERROR(sat_vdp1_set_min_swap_fields(pace));}
+        }
+#endif
+#endif
 #if !defined(T3_SLAVE_SIMULATION)
         uint32_t i;
 #endif
@@ -2764,6 +2956,10 @@ int main(void) {
 #endif
         SAT_PANIC_IF_ERROR(sat_begin_frame());
         work_started_ms = sat_time_ms();
+        T3_TL(t3_tl_phase(T3_TL_LOGIC));
+#if defined(T3_RATE_METER)
+        g_meter_top+=meter_ticks()-meter_started;
+#endif
         t3_perf_begin();
         T3_PERF_START(input_started);
         SAT_PANIC_IF_ERROR(sat_input_poll());
@@ -2996,6 +3192,7 @@ int main(void) {
         g_stage_deferred=(uint8_t)(deferred>6u?6u:deferred);
         sat_parallel_handle_t simulation_handle=0;
         if(leading) {
+            T3_TL(t3_tl_phase(T3_TL_LEAD));
             SAT_PANIC_IF_ERROR(simulation_submit(simulation_pads,0,leading,&simulation_handle));
             SAT_PANIC_IF_ERROR(simulation_join(simulation_handle,leading));
         }
@@ -3029,6 +3226,7 @@ int main(void) {
             t3_sim_tick_end();
         }
 #endif
+        T3_TL(t3_tl_phase(T3_TL_LOGIC));
         SAT_PANIC_IF_ERROR(t3_cold_data_verify_slice());
         T3_PERF_ADD(simulation,simulation_started);
 #if defined(T3_ENABLE_PSX_OWNED_MATCH) && defined(T3_FIGHTER_LIGHTING)
@@ -3047,6 +3245,7 @@ int main(void) {
         g_t3_perf_current.ticks=ticks;
 #endif
         const uint32_t render_started_ms=sat_time_ms();
+        T3_TL(t3_tl_phase(T3_TL_PREP));
 #if defined(T3_NATIVE_WAIT_PROBE)
         const uint16_t native_prepare_started=sat_time_frc();
         g_t3_native_pre_ticks=(uint16_t)(native_prepare_started-native_loop_started);
@@ -3121,7 +3320,10 @@ int main(void) {
 #if defined(T3_EFFECT_RING)
         const uint16_t flush_started_frc=sat_time_frc();
 #endif
+        T3_POSE_HELP();
+        T3_TL(t3_tl_phase(T3_TL_FLUSH));
         flush_scene();
+        T3_POSE_HELP();
 #if defined(T3_EFFECT_RING)
         flush_frt=(uint16_t)(sat_time_frc()-flush_started_frc);
 #endif
@@ -3136,15 +3338,18 @@ int main(void) {
         const uint16_t native_hud_started=sat_time_frc();
 #endif
         T3_PERF_START(hud_started);
+        T3_TL(t3_tl_phase(T3_TL_HUD));
 #if defined(T3_FLIPBOOK_BURST)
         SAT_PANIC_IF_ERROR(t3_flipbook_burst_draw());
 #endif
         if(T3_PERF_MODE!=1 && !SCENE_ON())draw_hud();
+        T3_POSE_HELP();
 #if defined(T3_VDP1_COVERAGE_PROBE)
         SAT_PANIC_IF_ERROR(t3_coverage_probe_draw());
 #endif
 #if defined(T3_SLAVE_SIMULATION)
         if(deferred) {
+            T3_TL(t3_tl_phase(T3_TL_LIGHT));
 #if defined(T3_NATIVE_WAIT_PROBE)
             const uint16_t native_join_started=sat_time_frc();
 #endif
@@ -3155,11 +3360,13 @@ int main(void) {
             {
                 unsigned slices=0u;
                 while(sat_parallel_service()==SAT_OK && !sat_parallel_done(simulation_handle) &&
-                      t3_characters_relight(0))++slices;
+                      (T3_POSE_HELP(),t3_characters_relight(0)))++slices;
                 if(!slices)(void)t3_characters_relight(1);
             }
 #endif
+            T3_TL(t3_tl_phase(T3_TL_JOIN));
             SAT_PANIC_IF_ERROR(simulation_join(simulation_handle,deferred));
+            T3_TL(t3_tl_phase(T3_TL_POST));
             if(g_stage_on_worker) {
                 SAT_PANIC_IF_ERROR(stage_sync());
                 g_stage_on_worker=0;
@@ -3181,6 +3388,7 @@ int main(void) {
         adx_service_due();   /* the Slave finished before the Master waited for it */
 #endif
 #endif
+        T3_TL(t3_tl_phase(T3_TL_DIAG));
         if (T3_PERF_MODE!=1 && g_show_profiler) draw_profiler();
         T3_PERF_ADD(hud,hud_started);
 #if defined(T3_NATIVE_WAIT_PROBE)
@@ -3229,7 +3437,11 @@ int main(void) {
         }
 #endif
         T3_PERF_START(present_started);
+        T3_TL(t3_tl_phase(T3_TL_PRESENT));
         const uint32_t end_frame_started=sat_time_ms();
+#if defined(T3_RATE_METER)
+        const uint32_t meter_end_started=meter_ticks();
+#endif
 #if defined(T3_VDP2_FLOOR)
         SAT_PANIC_IF_ERROR(t3_stage_vdp2_present());
 #if defined(T3_NATIVE_WAIT_PROBE)
@@ -3250,6 +3462,16 @@ int main(void) {
         if(frames_until_visible && !--frames_until_visible)SAT_PANIC_IF_ERROR(t3_vs_screen_release());
 #endif
         g_end_frame_ms=sat_time_ms()-end_frame_started;
+#if defined(T3_RATE_METER)
+        {
+            const uint32_t done=meter_ticks();
+            g_t3_submit_field[sat_vdp1_list_serial()&3u]=sat_field_count();
+            g_meter_end+=done-meter_end_started;
+            g_meter_all+=done-meter_started;
+            ++g_meter_images;
+        }
+#endif
+        T3_TL(t3_tl_frame_end(elapsed,ticks));
 #if defined(T3_OVERLAP_VDP1)
         if(overlapping_draw)++g_t3_vdp1_overlap_frames;
 #endif

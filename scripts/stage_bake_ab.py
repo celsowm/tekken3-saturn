@@ -38,7 +38,7 @@ def fight(label, args):
     probe = ROOT/f'assets/imported/stage-bake-ab-{label}'
     shutil.rmtree(probe, ignore_errors=True)
     command = [sys.executable, str(ROOT/'scripts/saturn_probe.py'), '--build', str(args.build),
-               '--disc', str(args.build/'disc/music.cue'), '--bios', str(args.bios), '--out', str(probe),
+               '--disc', str(args.build/'disc/tekken3.cue'), '--bios', str(args.bios), '--out', str(probe),
                '--frames', str(args.fields), '--timeout', '500', '--port2', 'none', '--sh2-cache', 'on']
     for field in args.shot:
         command += ['--screenshot-frame', str(field)]

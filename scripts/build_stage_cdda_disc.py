@@ -26,10 +26,10 @@ def build(build_dir, wav, libsaturn, force=False, select_wav=None, result_wav=No
     if 'T3_STAGE_CDDA:BOOL=ON\n' not in cache:
         raise ValueError('build must be configured with T3_STAGE_CDDA=ON')
     iso = build_dir / 'disc/tekken3_saturn.iso'
-    output = build_dir / 'disc/music.bin'
-    cue = build_dir / 'disc/music.cue'
+    output = build_dir / 'disc/tekken3.bin'
+    cue = build_dir / 'disc/tekken3.cue'
     if not force and (output.exists() or cue.exists()):
-        raise ValueError('music.bin or music.cue exists; use --force to replace them')
+        raise ValueError('tekken3.bin or tekken3.cue exists; use --force to replace them')
     # The local builders are shipped with this project; only the tracked
     # Mode 1 sector encoder is loaded from the LibSaturn source checkout.
     sys.path.insert(1, str(libsaturn / 'tools'))

@@ -16,16 +16,16 @@ class PrivateDemoPackageTests(unittest.TestCase):
             root = Path(directory)
             build, output = root / 'build/candidate', root / 'build/demo.zip'
             (build / 'disc').mkdir(parents=True)
-            (build / 'disc/music.cue').write_text('FILE "music.bin" BINARY\n  TRACK 01 MODE1/2352\n  TRACK 02 AUDIO\n')
-            (build / 'disc/music.bin').write_bytes(b'disc')
+            (build / 'disc/tekken3.cue').write_text('FILE "tekken3.bin" BINARY\n  TRACK 01 MODE1/2352\n  TRACK 02 AUDIO\n')
+            (build / 'disc/tekken3.bin').write_bytes(b'disc')
             (build / 'tekken3_saturn.elf').write_bytes(b'elf')
             (root / 'third_party/Tekken3Remake').mkdir(parents=True)
             for name in ('LICENSE', 'NOTICE.md', 'third_party/Tekken3Remake/LICENSE.md'):
                 (root / name).write_text('license')
             cue, disc, elf = (package.sha(build / path) for path in
-                              ('disc/music.cue', 'disc/music.bin', 'tekken3_saturn.elf'))
+                              ('disc/tekken3.cue', 'disc/tekken3.bin', 'tekken3_saturn.elf'))
             case = dict(elf_sha256=elf, provenance=dict(disc_sha256=cue,
-                        disc_files_sha256={'music.bin': disc}))
+                        disc_files_sha256={'tekken3.bin': disc}))
             suite = dict(passed=True, native_round_replay_victory_validated=True,
                          original_vs_timeout_scoring_validated=True,
                          cases={str(index): case for index in range(26)})
@@ -42,7 +42,7 @@ class PrivateDemoPackageTests(unittest.TestCase):
                 result = package.package(build, suite_path, boot_path, output)
             self.assertEqual(result['combat_cases'], 26)
             with zipfile.ZipFile(output) as archive:
-                self.assertEqual(archive.read('music.bin'), b'disc')
+                self.assertEqual(archive.read('tekken3.bin'), b'disc')
                 self.assertIn(b'private', archive.read('README.txt'))
 
 

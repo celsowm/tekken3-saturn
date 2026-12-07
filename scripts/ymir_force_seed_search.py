@@ -32,7 +32,7 @@ def run(args, base, seed, work):
     args.seed = seed
     pad, dump = work / f'{seed}.pad', work / f'{seed}.bin'
     pad.write_text(route(args))
-    subprocess.run([str(args.probe), '--iso', str(args.build / 'disc/music.cue'), '--bin',
+    subprocess.run([str(args.probe), '--iso', str(args.build / 'disc/tekken3.cue'), '--bin',
                     str(args.build / 'tekken3_saturn.app.bin'), '--bios', str(args.bios), '--frames', str(args.at),
                     '--out', str(work / f'{seed}.json'), '--pad-script', str(pad), '--dump-mem',
                     f'0x{base + FORCE:08x}:{KILLS + 2}:{dump}'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

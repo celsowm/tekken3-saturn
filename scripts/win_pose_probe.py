@@ -109,7 +109,7 @@ def main():
     parser.set_defaults(build=saturn_probe.ROOT / 'build/roster',
                         out=saturn_probe.ROOT / 'assets/imported/win-pose-probe')
     args = parser.parse_args()
-    args.disc = args.disc or args.build / 'disc/music.cue'
+    args.disc = args.disc or args.build / 'disc/tekken3.cue'
     first, second = args.fighters
     subprocess.run(['cmake', '.', f'-DT3_BOOT_FIGHTERS={first};{second}'], cwd=args.build,
                    check=True, stdout=subprocess.DEVNULL)

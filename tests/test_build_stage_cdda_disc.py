@@ -19,7 +19,7 @@ class MixedModeBuildTests(unittest.TestCase):
                 build(root, root / 'source.wav', root)
             (root / 'CMakeCache.txt').write_text('T3_STAGE_CDDA:BOOL=ON\n')
             (root / 'disc').mkdir()
-            cue = root / 'disc/music.cue'
+            cue = root / 'disc/tekken3.cue'
             cue.write_text('existing')
             with self.assertRaisesRegex(ValueError, 'exists'):
                 build(root, root / 'source.wav', root)
@@ -50,8 +50,8 @@ class MixedModeBuildTests(unittest.TestCase):
             subprocess.run([sys.executable, str(script), '--build', str(build_dir),
                             '--wav', str(wav), '--libsaturn', str(sdk)],
                            check=True, capture_output=True, text=True)
-            self.assertEqual((build_dir / 'disc/music.bin').stat().st_size, 152 * 2352)
-            self.assertIn('TRACK 02 AUDIO', (build_dir / 'disc/music.cue').read_text())
+            self.assertEqual((build_dir / 'disc/tekken3.bin').stat().st_size, 152 * 2352)
+            self.assertIn('TRACK 02 AUDIO', (build_dir / 'disc/tekken3.cue').read_text())
 
 
 if __name__ == '__main__':

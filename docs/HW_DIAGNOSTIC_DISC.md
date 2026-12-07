@@ -15,7 +15,7 @@ console. The disc tells them apart from photographs.
 ```
 cmake -S . -B build/saturn -DT3_HW_DIAGNOSTICS=ON
 cmake --build build/saturn
-# copy build/saturn/disc/music.{cue,bin} out, then turn it back off:
+# copy build/saturn/disc/tekken3.{cue,bin} out, then turn it back off:
 cmake -S . -B build/saturn -DT3_HW_DIAGNOSTICS=OFF && cmake --build build/saturn
 ```
 

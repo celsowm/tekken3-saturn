@@ -119,7 +119,7 @@ def main():
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     probe_args = saturn_probe.parser().parse_args([
-        '--build', str(args.build), '--disc', str(args.build / 'disc/music.cue'),
+        '--build', str(args.build), '--disc', str(args.build / 'disc/tekken3.cue'),
         '--bios', str(args.bios), '--libsaturn', str(args.libsaturn),
         '--out', str(args.out / 'probe'), '--frames', '200', '--port2', 'pad',
         '--workload', 'diagnostic'])
@@ -136,7 +136,7 @@ def main():
     script = args.out / 'input.devices'
     build_script(script, args.scenario, offset)
     command = [sys.executable, str(SCRIPTS / 'saturn_probe.py'),
-               '--build', str(args.build), '--disc', str(args.build / 'disc/music.cue'),
+               '--build', str(args.build), '--disc', str(args.build / 'disc/tekken3.cue'),
                '--bios', str(args.bios), '--libsaturn', str(args.libsaturn),
                '--out', str(args.out / 'probe'), '--frames', str(offset + args.frames),
                '--timeout', '900', '--device-script', str(script),

@@ -34,7 +34,7 @@ def main():
     p.add_argument('--symbol', action='append', default=[], help='also report this ELF symbol as words')
     args = p.parse_args()
     command = [sys.executable, str(ROOT / 'scripts/saturn_probe.py'), '--build', str(args.build),
-               '--disc', str(args.build / 'disc/music.cue'), '--bios', str(args.bios), '--out', str(args.out),
+               '--disc', str(args.build / 'disc/tekken3.cue'), '--bios', str(args.bios), '--out', str(args.out),
                '--frames', str(args.fields), '--timeout', '900', '--port2', 'none', '--sh2-cache', 'on',
                '--allow-missing-dumps']
     symbols = [DIAGNOSTICS] + [s for s in args.symbol if s != DIAGNOSTICS]

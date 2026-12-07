@@ -17,7 +17,7 @@ A step is `SECONDS:ACTION[:NAME]`, seconds counted from launch:
   key:NAME    press a key: return, up, down, left, right, space, or a number (key code)
   start       hold START for 0.25 s
 
-    scripts/mednafen_shots.py build/roster/disc/music.cue --out build/mn-shots \\
+    scripts/mednafen_shots.py build/roster/disc/tekken3.cue --out build/mn-shots \\
         --step 9:snap:namco --step 24:key:return --step 26:snap:menu
 """
 import argparse

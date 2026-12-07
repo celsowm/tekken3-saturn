@@ -11,7 +11,8 @@ static uint16_t le16(const uint8_t* p) { return (uint16_t)(p[0] | ((unsigned)p[1
 static uint16_t clut_id(unsigned i) {
     return (uint16_t)(i<5 ? 0x7dc6u+i : i<21 ? 0x7f50u+i-5 : 0x7f90u+i-21);
 }
-int t3_psx_particle_assets_open(t3_psx_particle_assets_t* out,const void* data,size_t size) {
+/* Load time only: size wins (the lookups below run per particle and stay as built). */
+__attribute__((optimize("Os"))) int t3_psx_particle_assets_open(t3_psx_particle_assets_t* out,const void* data,size_t size) {
     static const uint8_t magic[8]={'T','3','F','X','0','0','1',0};
     const uint8_t* p=(const uint8_t*)data;
     if(!out || !p || size!=FILE_BYTES ||

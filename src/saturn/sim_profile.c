@@ -1,5 +1,5 @@
 #include "sim_profile.h"
-#if defined(T3_SIM_PROFILE)
+#if defined(T3_SIM_PROFILE) && !defined(T3_SIM_PROFILE_LITE)
 #include <saturn/profile.h>
 #include <saturn/time.h>
 #if !defined(T3_SIM_PROFILE_CAPACITY)
@@ -108,5 +108,47 @@ void t3_sim_tick_end(void) {
     g_t3_sim_profile.errors|=current.errors;
     g_t3_sim_profile.cursor=(g_t3_sim_profile.cursor+1u)%CAPACITY;
     ++g_t3_sim_profile.count;++g_t3_sim_profile.epoch;enabled=0;
+}
+#endif
+
+#if defined(T3_SIM_PROFILE_LITE)
+/* The frame timeline's tick parts (T3_FRAME_TIMELINE, docs/FRAME_TIMELINE_CONSOLE.md). The full
+ * profile does not fit in the fight program's Work RAM, so this keeps only each stage's inclusive
+ * time (a stage includes the stages it calls) in Slave FRT ticks, for every actor together. It
+ * runs only while the Master turns it on. Same calls as the full profile. */
+#include <saturn/time.h>
+#define UNCACHED(type,p) ((type*)((uintptr_t)(p)|0x20000000u))
+static volatile uint32_t g_gate;                    /* Master writes, Slave reads, past both caches */
+static volatile uint32_t g_inclusive[T3_SIM_STAGES]; /* Slave writes (write-through), Master reads */
+static volatile uint32_t g_ticks;
+static uint32_t enabled;                             /* the Slave's own */
+void t3_sim_init(void) {}
+void t3_sim_profile_enable(int on) {*UNCACHED(volatile uint32_t,&g_gate)=on?1u:0u;}
+void t3_sim_profile_totals(uint32_t inclusive[T3_SIM_STAGES],uint32_t* ticks) {
+    for(unsigned i=0;i<T3_SIM_STAGES;++i)inclusive[i]=*UNCACHED(volatile uint32_t,&g_inclusive[i]);
+    *ticks=*UNCACHED(volatile uint32_t,&g_ticks);
+}
+uint32_t t3_sim_enter(unsigned stage) {
+    if(!enabled || stage>=T3_SIM_STAGES)return UINT32_MAX;
+    return (uint32_t)stage<<16|sat_time_frc();
+}
+void t3_sim_leave(uint32_t token) {
+    if(token==UINT32_MAX)return;
+    g_inclusive[token>>16]+=(uint16_t)(sat_time_frc()-(uint16_t)token);
+}
+unsigned t3_sim_actor(unsigned actor) {return actor;}
+void t3_sim_context(uint32_t state,uint32_t replay,uint32_t active) {(void)state;(void)replay;(void)active;}
+void t3_sim_count(unsigned stage) {(void)stage;}
+static uint32_t tick_token=UINT32_MAX;
+void t3_sim_tick_begin(uint32_t field,uint32_t tick) {
+    (void)field;(void)tick;
+    enabled=*UNCACHED(volatile uint32_t,&g_gate);
+    tick_token=t3_sim_enter(T3_SIM_TICK);
+}
+void t3_sim_tick_end(void) {
+    if(!enabled)return;
+    t3_sim_leave(tick_token);
+    ++g_ticks;
+    enabled=0;
 }
 #endif

@@ -47,7 +47,7 @@ def input_script(args):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--disc', type=Path, default=ROOT / 'build/roster/disc/music.cue')
+    p.add_argument('--disc', type=Path, default=ROOT / 'build/roster/disc/tekken3.cue')
     p.add_argument('--out', type=Path, default=ROOT / 'build/reddit/tekken3-saturn-v0.2.mp4')
     p.add_argument('--seconds', type=float, default=230)
     p.add_argument('--skip-movie', type=float, default=122, help='START during the opening movie')

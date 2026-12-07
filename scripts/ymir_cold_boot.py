@@ -38,7 +38,7 @@ def device_lines(taps, holds):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--build', type=Path, required=True)
-    p.add_argument('--disc', type=Path, help='default: <build>/disc/music.cue')
+    p.add_argument('--disc', type=Path, help='default: <build>/disc/tekken3.cue')
     p.add_argument('--bios', type=Path, default=ROOT / 'assets/imported/ymir/profile/roms/ipl/saturn_101a_us.bin')
     p.add_argument('--libsaturn', type=Path, required=True)
     p.add_argument('--out', type=Path, required=True)
@@ -67,7 +67,7 @@ def main():
     shots = set(a.shot)
     if a.every:
         shots |= set(range(a.shots_from, a.frames, a.every))
-    command = [str(a.libsaturn / 'harness/build-macos/probe'), '--iso', str(a.disc or a.build / 'disc/music.cue'),
+    command = [str(a.libsaturn / 'harness/build-macos/probe'), '--iso', str(a.disc or a.build / 'disc/tekken3.cue'),
                '--bios', str(a.bios), '--boot-mode', 'bios', '--frames', str(a.frames),
                '--backup-ram', str(a.backup_ram), '--out', str(a.out / 'ymir.json'),
                '--port-device', '1:pad', '--port-device', '2:none', '--device-script', str(script)]

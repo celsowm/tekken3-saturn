@@ -1,4 +1,4 @@
-/* The pre-fight VS screen: one 352x448 VDP2 bitmap at 2x zoom on a 704x448 display,
+/* The pre-fight VS screen: one 352x448 VDP2 bitmap stretched over a 640x448 display (704 would need the 352 clock),
  * composed by vs_screen_compose.c. It stays up, with VDP1 idle, while the fight loads;
  * the original also leaves its last frame up (modes.md).
  * Rules from Tekken3Remake docs/research/code/modes.md. PolyForm Noncommercial 1.0.0,
@@ -12,7 +12,7 @@
 #include "saturn/video.h"
 
 enum {
-    SCREEN_W=704, SCREEN_H=448,
+    SCREEN_W=640, SCREEN_H=448, BITMAP_W=352,
     MINIMUM_FIELDS=60, FADE_FIELDS=16,
     LAYERS=SAT_VDP2_LAYER_ALL
 };
@@ -21,6 +21,8 @@ static uint32_t g_shown_at;
 
 static sat_result_t configure_layer(void) {
     sat_vdp2_layer_config_t layer;
+    /* A fight leaves NBG0 with reduction on, and configure keeps it; fails only when there is no layer yet. */
+    (void)sat_vdp2_layer_set_zoom(SAT_VDP2_NBG0,0x10000u,0x10000u);
     sat_vdp2_layer_config_default(SAT_VDP2_NBG0,&layer);
     layer.bitmap=1;
     layer.bitmap_size=SAT_VDP2_BITMAP_512X512;
@@ -30,7 +32,7 @@ static sat_result_t configure_layer(void) {
     layer.transparent=0;
     for(unsigned i=0;i<4;++i)layer.plane_address[i]=T3_VS_BITMAP_BASE;
     SAT_TRY(sat_vdp2_layer_configure(&layer));
-    SAT_TRY(sat_vdp2_layer_set_zoom(SAT_VDP2_NBG0,0x20000u,0x10000u));
+    SAT_TRY(sat_vdp2_layer_set_zoom(SAT_VDP2_NBG0,0x10000u*SCREEN_W/BITMAP_W,0x10000u));
     return sat_vdp2_layer_set_scroll(SAT_VDP2_NBG0,0,0);
 }
 

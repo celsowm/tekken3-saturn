@@ -4,6 +4,7 @@
  * Copyright (c) 2026 n0madic, PolyForm Noncommercial 1.0.0; see NOTICE.md. */
 #include <stdint.h>
 
+#include "saturn/dma.h"
 #include "saturn/app.h"
 #include "saturn/color.h"
 #include "saturn/input.h"
@@ -689,9 +690,14 @@ static sat_result_t init_match_config(uint8_t level, uint8_t player_char,
     /* Force camera config (uses the side-scrolling camera, not the fight camera). */
     g_owned_config.camera = NULL;  /* Force uses its own camera */
 
-    /* AI for enemies (fighters 1 and 2). */
-    static const uint8_t force_ai_level[4]={3,4,5,5};
-    g_cpu_level=level<4u?force_ai_level[level]:0u;
+    /* AI for enemies (fighters 1 and 2). The level per Force level is the original's, read out of
+     * its own AI record: AiReset copies 0x6E parameter bytes from AI_PARAMS+0x44C*group+0x6E*level
+     * (difficulty group 1 here), and force_run/force_final's ai_records match row 0 on level 1 and
+     * rows 3, 4, 5 on levels 2-4 (Doctor B. is row 5 too). It was {3,4,5,5}, which made levels 1-3
+     * harder than the original: a level-1 enemy that should walk in and be killed instead holds its
+     * distance, so the level clock runs out before the section can be cleared. */
+    static const uint8_t force_ai_level[4]={0,3,4,5};
+    g_cpu_level=level<4u?force_ai_level[level]:5u;
     if (!t3_psx_ai_game_init(&g_ai, t3_local_ai_tables, T3_LOCAL_AI_TABLE_BYTES, g_cpu_mask,
             g_cpu_difficulty, g_cpu_level)) {
         return SAT_ERR_CAPACITY;
@@ -1139,6 +1145,9 @@ int main(void) {
     char lev_name[] = "LEV1.BIN";
 
     SAT_PANIC_IF_ERROR(sat_init(&video));
+#if defined(T3_NO_SCU_DMA)
+    sat_dma_set_enabled(0);   /* TEMPORARY: a console test showed SCU DMA writes landing wrong */
+#endif
     SAT_PANIC_IF_ERROR(sat_vdp2_back_color_set(SAT_COLOR_BLACK));
     SAT_PANIC_IF_ERROR(sat_begin_frame());
     SAT_PANIC_IF_ERROR(sat_end_frame());

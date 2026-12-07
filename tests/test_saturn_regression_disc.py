@@ -14,7 +14,7 @@ class RegressionDiscTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             args = SimpleNamespace(build=root / 'build', workload='paul-law-release',
-                                   bios=root / 'bios', sh2_cache='on', disc=root / 'music.cue',
+                                   bios=root / 'bios', sh2_cache='on', disc=root / 'tekken3.cue',
                                    title_start_field=400)
             with patch.object(saturn_regression, 'run_stage',
                               return_value={'exit_code': 0, 'detail': {}}) as run:

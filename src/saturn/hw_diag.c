@@ -566,3 +566,275 @@ void t3_hw_diag_movie_report(const char* name, sat_result_t status, const sat_mo
     wait_start(0);
     con_hide();
 }
+
+#ifdef T3_HW_SOUND_TEST
+/* ------------------------------------------------------------------ the sound test (T3_HW_SOUND_TEST)
+ *
+ * A SAROO console played the movies with correct pictures and a sound that repeated every ring length (743 ms),
+ * which the emulators do not do. These tests go through the same path in steps: a resident sound, Sound RAM
+ * write/read back with and without SCU DMA, the movie's two PCM streams with and without it (every committed half
+ * read back and compared), then both movies with and without it. The signal counts: second k holds k%5+1 beeps. */
+#include "saturn/audio.h"
+#include "saturn/dma.h"
+
+enum {
+    RATE = 22050, STREAM_BLOCK = 1024, HALF_FRAMES = 4096, STREAM_SECONDS = 15, PROBE_BYTES = 8192,
+    PROBE_ROUNDS = 64
+};
+
+#define SOUND_RAM ((volatile uint16_t*)0x25A00000u)
+#define STREAM_RAM_BASE 0x70000u   /* LibSaturn's kAudioStreamRamBase: four streams of two 8 KB halves */
+
+typedef struct {
+    uint32_t bad_words, checked;
+} probe_t;
+
+typedef struct {
+    uint32_t ok, swapped, wrong, refills, underruns, dma_jobs;
+    sat_result_t status;
+} stream_result_t;
+
+static int16_t beep_sample(uint32_t i) {
+    const uint32_t second = i / RATE, t = i % RATE;
+    const uint32_t count = second % 5u + 1u, freq = 400u + 100u * (second % 8u);
+    if (t / 3000u >= count || t % 3000u >= 1600u) return 0;
+    const uint32_t phase = (t * freq) % RATE;
+    const uint32_t up = phase < RATE / 2u ? phase : RATE - phase;
+    return (int16_t)((int32_t)(up * 16000u / (RATE / 2u)) - 8000);
+}
+
+/* Double-size text, so the test is readable on a hand-held video. */
+static void con_big(int row, const char* text, uint16_t color) {
+    for (int column = 0; text[column] != 0 && column < COLUMNS / 2; ++column) {
+        const uint8_t* rows = sat_font_ascii_8x8_rows(text[column]);
+        for (int y = 0; y < 16; ++y) {
+            const uint8_t bits = rows != 0 ? rows[y / 2] : 0u;
+            volatile uint16_t* out = VRAM + (row * 8 + y) * STRIDE + 8 + column * 16;
+            for (int x = 0; x < 16; ++x) out[x] = ((bits >> (7 - x / 2)) & 1u) != 0u ? color : 0u;
+        }
+    }
+}
+
+static void idle_fields(uint32_t fields) {
+    for (uint32_t i = 0; i < fields; ++i) {
+        (void)sat_wait_vblank();
+        (void)sat_audio_update();
+    }
+}
+
+static void card(const char* title, const char* detail, const char* listen) {
+    con_show();
+    con_big(6, title, YELLOW);
+    con_big(10, detail, WHITE);
+    g_row = 15;
+    con_line(listen, CYAN);
+    idle_fields(180u);
+}
+
+static uint32_t dma_jobs(void) {
+    sat_dma_stats_t stats;
+    sat_dma_get_stats(&stats);
+    return stats.scu_transfers;
+}
+
+/* Test 1: one second of beeps resident in Sound RAM, written by the CPU, played five times. No streaming. */
+static sat_result_t resident_test(uint8_t* scratch) {
+    int16_t* samples = (int16_t*)scratch;
+    for (uint32_t i = 0; i < RATE; ++i) samples[i] = beep_sample(2u * RATE + i);   /* three beeps */
+    const sat_sound_desc_t desc = {samples, RATE, RATE, 0u, 0u, SAT_AUDIO_PCM_S16, 0u, 0u, 0u};
+    sat_sound_t sound;
+    sat_dma_set_enabled(0);
+    const sat_result_t created = sat_sound_create(&sound, &desc);
+    sat_dma_set_enabled(1);
+    SAT_TRY(created);
+    for (int n = 0; n < 5; ++n) {
+        sat_voice_t voice;
+        SAT_TRY(sat_sound_play(sound, 0, &voice));
+        idle_fields(66u);
+    }
+    return sat_sound_unload(sound);
+}
+
+/* Test 2: PROBE_BYTES written to Sound RAM and read back, a new pattern every round; odd rounds in 736-byte
+ * slices, as the stream's refill writes in slices. */
+static sat_result_t probe_test(uint8_t* source, int dma, probe_t* out) {
+    uint32_t offset = 0;
+    *out = (probe_t){0, 0};
+    SAT_TRY(sat_sound_ram_reserve(PROBE_BYTES, &offset));
+    sat_dma_set_enabled(dma);
+    sat_result_t status = SAT_OK;
+    uint16_t* words = (uint16_t*)source;
+    for (uint32_t round = 0; round < PROBE_ROUNDS && status == SAT_OK; ++round) {
+        for (uint32_t i = 0; i < PROBE_BYTES / 2u; ++i) words[i] = (uint16_t)(i * 40503u + round * 12289u + 1u);
+        const uint32_t slice = (round & 1u) != 0u ? 736u : PROBE_BYTES;
+        for (uint32_t done = 0; done < PROBE_BYTES && status == SAT_OK; done += slice) {
+            const uint32_t bytes = PROBE_BYTES - done < slice ? PROBE_BYTES - done : slice;
+            status = sat_sound_ram_write(offset + done, source + done, bytes);
+        }
+        for (uint32_t i = 0; status == SAT_OK && i < PROBE_BYTES / 2u; ++i) {
+            if (SOUND_RAM[offset / 2u + i] != words[i]) ++out->bad_words;
+            ++out->checked;
+        }
+    }
+    sat_dma_set_enabled(1);
+    (void)sat_sound_ram_release(offset);
+    return status;
+}
+
+static int half_equals(uint32_t offset, uint32_t chunk) {
+    for (uint32_t i = 0; i < HALF_FRAMES; ++i)
+        if (SOUND_RAM[offset / 2u + i] != (uint16_t)beep_sample(chunk * HALF_FRAMES + i)) return 0;
+    return 1;
+}
+
+/* Tests 3 and 4: the movie's own sound set-up (two mono streams over the same rings), fed with the beeps. Each
+ * time a half is committed it is read back from Sound RAM: in its place, in the other half, or neither. */
+static void stream_test(sat_movie_player_t* player, int dma, stream_result_t* out) {
+    static int16_t block[STREAM_BLOCK];
+    const sat_audio_spec_t spec = {RATE, SAT_MOVIE_AUDIO_RING_FRAMES, 1u, SAT_AUDIO_PCM_S16, 0u};
+    sat_audio_stream_t voice[2];
+    uint32_t written = 0, seen = 0;
+    int opened = 0;
+    *out = (stream_result_t){0, 0, 0, 0, 0, 0, SAT_OK};
+    sat_dma_set_enabled(dma);
+    const uint32_t jobs = dma_jobs();
+    for (; opened < 2 && out->status == SAT_OK; ++opened) {
+        out->status = sat_audio_stream_open(&voice[opened], &spec, player->audio_ring[opened],
+                                            sizeof player->audio_ring[opened]);
+        if (out->status != SAT_OK) break;
+        out->status = sat_audio_stream_set_pan(voice[opened],
+                                               opened != 0 ? SAT_AUDIO_PAN_RIGHT : SAT_AUDIO_PAN_LEFT);
+    }
+    const uint32_t start = sat_time_ms();
+    while (out->status == SAT_OK && sat_time_ms() - start < STREAM_SECONDS * 1000u) {
+        (void)sat_wait_vblank();
+        while (sat_audio_stream_available(voice[0]) >= STREAM_BLOCK &&
+               sat_audio_stream_available(voice[1]) >= STREAM_BLOCK) {
+            for (uint32_t i = 0; i < STREAM_BLOCK; ++i) block[i] = beep_sample(written + i);
+            out->status = sat_audio_stream_write(voice[0], block, STREAM_BLOCK);
+            if (out->status == SAT_OK) out->status = sat_audio_stream_write(voice[1], block, STREAM_BLOCK);
+            if (out->status != SAT_OK) break;
+            written += STREAM_BLOCK;
+        }
+        (void)sat_audio_update();
+        sat_audio_stream_stats_t stats;
+        if (out->status != SAT_OK || sat_audio_stream_stats(voice[0], &stats) != SAT_OK) continue;
+        out->underruns = stats.underrun_count;
+        if (stats.refill_count == seen) continue;
+        /* The left channel's newest halves: the two opening ones, then one per refill. */
+        for (uint32_t chunk = seen == 0u ? 0u : stats.refill_count - 1u; chunk < stats.refill_count; ++chunk) {
+            const uint32_t base = STREAM_RAM_BASE + (uint32_t)voice[0].slot * 4u * HALF_FRAMES;
+            const uint32_t half = chunk & 1u;
+            if (half_equals(base + half * 2u * HALF_FRAMES, chunk)) ++out->ok;
+            else if (half_equals(base + (half ^ 1u) * 2u * HALF_FRAMES, chunk)) ++out->swapped;
+            else ++out->wrong;
+        }
+        seen = stats.refill_count;
+    }
+    out->refills = seen;
+    out->dma_jobs = dma_jobs() - jobs;
+    for (int c = 0; c < opened; ++c) (void)sat_audio_stream_close(voice[c]);
+    sat_dma_set_enabled(1);
+}
+
+static void put_stream(const char* name, const stream_result_t* r) {
+    line_t line = line_of(name);
+    if (r->status != SAT_OK) {
+        put(&line, " ERR ");
+        put_signed(&line, (int)r->status);
+    }
+    con_line(line.text, r->wrong == 0u && r->swapped == 0u && r->ok != 0u && r->status == SAT_OK ? GREEN : RED);
+    line = line_of("  METADES OK ");
+    put_u32(&line, r->ok);
+    put_label(&line, " TROCA", r->swapped);
+    put_label(&line, " ERRO", r->wrong);
+    con_line(line.text, WHITE);
+    line = line_of("  REFILLS ");
+    put_u32(&line, r->refills);
+    put_label(&line, " ATRASO", r->underruns);
+    put_label(&line, " DMA", r->dma_jobs);
+    con_line(line.text, WHITE);
+}
+
+static void put_probe(const char* name, sat_result_t status, const probe_t* p) {
+    line_t line = line_of(name);
+    put_label(&line, " ERROS", p->bad_words);
+    put(&line, "/");
+    put_u32(&line, p->checked);
+    if (status != SAT_OK) {
+        put(&line, " ERR ");
+        put_signed(&line, (int)status);
+    }
+    con_line(line.text, p->bad_words == 0u && status == SAT_OK ? GREEN : RED);
+}
+
+static void play_movies(sat_cdfs_volume_t* volume, sat_cd_block_t* block, sat_movie_player_t* player,
+                        const sat_movie_play_options_t* options, int dma, sat_result_t status[2]) {
+    static const char* const kNames[2] = {"LSINTRO.MOV", "INTRO.MOV"};
+    for (int i = 0; i < 2; ++i) {
+        card(dma ? "TESTE 5 COM DMA" : "TESTE 6 SEM DMA", i == 0 ? "LOGO LIBSATURN" : "ABERTURA",
+             i == 0 ? "NAO APERTE NADA" : "APERTE START DEPOIS DE 20 SEGUNDOS");
+        con_hide();
+        uint8_t skipped = 0;
+        sat_dma_set_enabled(dma);
+        status[i] = sat_movie_play(player, volume, block, kNames[i], options, &skipped, 0);
+        sat_dma_set_enabled(1);
+    }
+}
+
+void t3_hw_sound_run(sat_cdfs_volume_t* volume, sat_cd_block_t* block, sat_movie_player_t* player,
+                     const sat_movie_play_options_t* options) {
+    for (;;) {
+        con_show();
+        con_big(4, "TESTE DE SOM", YELLOW);
+        g_row = 9;
+        con_line("1 AUMENTE O VOLUME DA TV", WHITE);
+        con_line("2 COMECE A GRAVAR O VIDEO", WHITE);
+        con_line("3 APERTE START E NAO PARE DE GRAVAR", WHITE);
+        con_line("CADA GRUPO DE BIPES: 1 2 3 4 5", CYAN);
+        wait_start(0);
+
+        card("TESTE 1", "SOM NA MEMORIA", "ESPERADO: 3 BIPES, CINCO VEZES");
+        const sat_result_t resident = resident_test((uint8_t*)player->audio_ring);
+
+        card("TESTE 2", "COPIA E LEITURA", "SEM SOM");
+        probe_t with_dma, without_dma;
+        const sat_result_t probe_a = probe_test((uint8_t*)player->audio_ring, 1, &with_dma);
+        const sat_result_t probe_b = probe_test((uint8_t*)player->audio_ring, 0, &without_dma);
+
+        stream_result_t stream_a, stream_b;
+        card("TESTE 3 COM DMA", "STREAMING", "ESPERADO: 1 2 3 4 5 BIPES, 15 S");
+        stream_test(player, 1, &stream_a);
+        card("TESTE 4 SEM DMA", "STREAMING", "ESPERADO: 1 2 3 4 5 BIPES, 15 S");
+        stream_test(player, 0, &stream_b);
+
+        sat_result_t movie_a[2], movie_b[2];
+        play_movies(volume, block, player, options, 1, movie_a);
+        play_movies(volume, block, player, options, 0, movie_b);
+
+        con_show();
+        con_line("RESUMO DO SOM - FOTOGRAFE", YELLOW);
+        ++g_row;
+        line_t line = line_of("1 MEMORIA STATUS ");
+        put_signed(&line, (int)resident);
+        con_line(line.text, resident == SAT_OK ? GREEN : RED);
+        put_probe("2 COM DMA", probe_a, &with_dma);
+        put_probe("2 SEM DMA", probe_b, &without_dma);
+        put_stream("3 STREAM COM DMA", &stream_a);
+        put_stream("4 STREAM SEM DMA", &stream_b);
+        line = line_of("5 FILMES COM DMA ");
+        put_signed(&line, (int)movie_a[0]);
+        put(&line, " ");
+        put_signed(&line, (int)movie_a[1]);
+        con_line(line.text, WHITE);
+        line = line_of("6 FILMES SEM DMA ");
+        put_signed(&line, (int)movie_b[0]);
+        put(&line, " ");
+        put_signed(&line, (int)movie_b[1]);
+        con_line(line.text, WHITE);
+        g_row = ROWS - 2;
+        con_line("START: REPETIR TUDO", YELLOW);
+        wait_start(0);
+    }
+}
+#endif

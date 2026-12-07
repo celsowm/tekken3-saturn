@@ -27,7 +27,7 @@ def arcade_timeline():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--build', type=Path, default=ROOT / 'build/saturn')
-    parser.add_argument('--disc', type=Path, help='disc to test (default: the build\'s mixed-mode music.cue)')
+    parser.add_argument('--disc', type=Path, help='disc to test (default: the build\'s mixed-mode tekken3.cue)')
     parser.add_argument('--probe', type=Path, default=ROOT.parent / 'lib-saturn/harness/build-macos/probe')
     parser.add_argument('--bios', type=Path, default=ROOT / 'assets/imported/ymir/profile/roms/ipl/saturn_101a_us.bin')
     parser.add_argument('--out', type=Path, required=True)
@@ -38,7 +38,7 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     script = args.out / f'{args.mode}.devices'
     script.write_text(vs_timeline() if args.mode == 'vs' else arcade_timeline())
-    disc = args.disc or args.build / 'disc/music.cue'
+    disc = args.disc or args.build / 'disc/tekken3.cue'
     cmd = [str(args.probe), '--iso', str(disc),
            '--bin', str(args.build / 'tekken3_saturn.app.bin'), '--bios', str(args.bios),
            '--frames', str(args.frames), '--out', str(args.out / 'run.json'),

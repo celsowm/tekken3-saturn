@@ -10,8 +10,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 README = '''TEKKEN 3 V0.1 — private evaluation build
 
-Open music.cue in a Saturn emulator with a separately supplied compatible
-Saturn BIOS. Keep music.bin beside the CUE: it contains both the data track
+Open tekken3.cue in a Saturn emulator with a separately supplied compatible
+Saturn BIOS. Keep tekken3.bin beside the CUE: it contains both the data track
 and the stage music. No emulator or BIOS is included.
 
 Press START on controller 1 at the title, then select ARCADE MODE. With port 2 empty, Paul fights a
@@ -46,11 +46,11 @@ def package(build, suite_path, boot_path, output):
         raise ValueError('output must be under build/')
     if output.exists():
         raise ValueError('output already exists')
-    cue, binary, elf = build / 'disc/music.cue', build / 'disc/music.bin', build / 'tekken3_saturn.elf'
+    cue, binary, elf = build / 'disc/tekken3.cue', build / 'disc/tekken3.bin', build / 'tekken3_saturn.elf'
     cue_text = cue.read_text()
     match = re.fullmatch(r'FILE "([^"/\\]+)" BINARY\n(?:.*\n)+', cue_text)
     if not match or match.group(1) != binary.name or 'TRACK 02 AUDIO' not in cue_text:
-        raise ValueError('mixed-mode CUE must refer to the local music.bin')
+        raise ValueError('mixed-mode CUE must refer to the local tekken3.bin')
     hashes = {'elf': sha(elf), 'cue': sha(cue), 'binary': sha(binary)}
     suite, boot = json.loads(suite_path.read_text()), json.loads(boot_path.read_text())
     cases = suite.get('cases', {})

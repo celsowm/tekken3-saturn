@@ -64,7 +64,7 @@ def main():
     run = args.out / 'run'
     shutil.rmtree(run, ignore_errors=True)
     command = [sys.executable, str(ROOT / 'scripts/record_mednafen.py'), '--build', str(args.build),
-               '--cue', str(args.build / 'disc/music.cue'), '--bios', str(args.bios), '--out', str(run),
+               '--cue', str(args.build / 'disc/tekken3.cue'), '--bios', str(args.bios), '--out', str(run),
                '--neutral-input', '--port2-none', '--save-state', '--seconds', str(args.seconds),
                '--screenshots', *map(str, args.shot)]
     try:

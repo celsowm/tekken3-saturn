@@ -957,6 +957,48 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         enable_language(ASM)
         target_sources(tekken3_saturn PRIVATE src/saturn/simulation_stack.S)
         target_compile_definitions(tekken3_saturn PRIVATE T3_SLAVE_SIMULATION=1)
+        # The Master computes the second fighter's local pose while it waits for the Slave's tick
+        # (src/saturn/pose_helper.c); the simulation's result is the same with it off.
+        option(T3_POSE_HELPER "Master computes one fighter's local pose during the Slave tick" ON)
+        if(T3_POSE_HELPER)
+            target_sources(tekken3_saturn PRIVATE src/saturn/pose_helper.c)
+            target_compile_definitions(tekken3_saturn PRIVATE T3_POSE_HELPER=1)
+            # Test only: the Slave recomputes every pose the Master did and counts differences
+            # (g_t3_pose_verify); T3_DEFERRED_TICKS=0 makes the Master wait for, and help with, every tick.
+            option(T3_POSE_HELPER_VERIFY "Test: check each helped pose against the Slave's own" OFF)
+            if(T3_POSE_HELPER_VERIFY)
+                target_compile_definitions(tekken3_fight PRIVATE T3_POSE_HELPER_VERIFY=1)
+            endif()
+        endif()
+        set(T3_DEFERRED_TICKS "" CACHE STRING "Test: ticks run during render (empty: 4)")
+        if(NOT T3_DEFERRED_TICKS STREQUAL "")
+            target_compile_definitions(tekken3_saturn PRIVATE T3_DEFERRED_TICKS=${T3_DEFERRED_TICKS})
+        endif()
+    endif()
+    # The console frame timeline (docs/FRAME_TIMELINE_CONSOLE.md): DEBUG pages showing when the Master and the
+    # Slave ran each stage of one image, and, with T3_SIM_PROFILE, the cost of each part of a tick. Never a release.
+    # Console experiment (docs/FRAME_TIMELINE_CONSOLE.md): the console tick costs 2-4x its Ymir time in every
+    # stage, which points at instruction-cache misses. The whole fight library at -Os tests that on hardware.
+    option(T3_FIGHT_SIZE_OPT "Experiment: compile the fight simulation library with -Os" OFF)
+    if(T3_FIGHT_SIZE_OPT)
+        target_compile_options(tekken3_fight PRIVATE -Os)
+    endif()
+    option(T3_FRAME_TIMELINE "DEBUG pages: Master/Slave frame timeline (and tick parts with T3_SIM_PROFILE)" OFF)
+    if(T3_FRAME_TIMELINE)
+        if(NOT T3_SLAVE_SIMULATION)
+            message(FATAL_ERROR "T3_FRAME_TIMELINE needs T3_SLAVE_SIMULATION=ON")
+        endif()
+        target_sources(tekken3_saturn PRIVATE src/saturn/frame_timeline.c)
+        target_compile_definitions(tekken3_saturn PRIVATE T3_FRAME_TIMELINE=1)
+        # The Master's and the Slave's busiest code (LibSaturn saturn/pc_sample.h), two more pages.
+        option(T3_PC_SAMPLE "DEBUG pages: where each CPU spends its time, sampled (with T3_FRAME_TIMELINE)" OFF)
+        if(T3_PC_SAMPLE)
+            target_compile_definitions(tekken3_saturn PRIVATE T3_PC_SAMPLE=1)
+        endif()
+        if(T3_SIM_PROFILE)
+            # The full profile does not fit beside the fight: the tick-parts page uses the inclusive-only one.
+            target_compile_definitions(tekken3_saturn PRIVATE T3_SIM_PROFILE_LITE=1)
+        endif()
     endif()
     # The Slave skins actor 1 and then runs the deferred ticks; the Master,
     # which waited for actor 1 anyway, submits its faces.
@@ -1002,6 +1044,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
             message(FATAL_ERROR "T3_MASTER_SKIN_PERCENT_SLOW needs Slave simulation and a Master share")
         endif()
         target_compile_definitions(tekken3_saturn PRIVATE T3_MASTER_SKIN_PERCENT_SLOW=${T3_MASTER_SKIN_PERCENT_SLOW}u)
+    endif()
+    # With a full Master share, an image whose actor 1 must be built whole (the
+    # original projection) is the Master's alone, not the Slave's: the Slave's
+    # ticks bound the image (docs/FRAME_TIMELINE_CONSOLE.md).
+    option(T3_MASTER_WHOLE_ACTOR "The Master prepares a whole-mesh actor 1 when its share is 100%" ON)
+    if(T3_MASTER_WHOLE_ACTOR AND T3_SKIN_TO_SCREEN)
+        target_compile_definitions(tekken3_saturn PRIVATE T3_MASTER_WHOLE_ACTOR=1)
     endif()
     option(T3_MASTER_SKIN_CHECK "Diagnostic: re-project actor 1 on the Master after a split image and count differing vertices" OFF)
     if(T3_MASTER_SKIN_CHECK)
@@ -1812,7 +1861,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
             if(NOT EXISTS "${T3_LOCAL_PRACTICE_COMMANDS}")
                 message(FATAL_ERROR "Private command lists not found")
             endif()
-            target_sources(tekken3_saturn PRIVATE "${T3_LOCAL_PRACTICE_COMMANDS}")
+            # The measurement pages need the fight program's room: its practice menu goes without
+            # the lists there, and Tekken Ball keeps them (CMDLIST.BIN on the disc).
+            if(NOT T3_FRAME_TIMELINE)
+                target_sources(tekken3_saturn PRIVATE "${T3_LOCAL_PRACTICE_COMMANDS}")
+            endif()
         endif()
         set(T3_LOCAL_PRACTICE_COMBOS "" CACHE FILEPATH "Private practice combo tables as C (scripts/extract_practice_combos.py)")
         if(T3_LOCAL_PRACTICE_COMBOS)
@@ -1939,6 +1992,19 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
             if(T3_HW_DIAGNOSTICS)
                 target_sources(tekken3_intro PRIVATE src/saturn/hw_diag.c)
                 target_compile_definitions(tekken3_intro PRIVATE T3_HW_DIAGNOSTICS=1)
+            endif()
+            # The diagnostic disc's sound test (streaming with and without SCU DMA); needs T3_HW_DIAGNOSTICS.
+            option(T3_HW_SOUND_TEST "Hardware diagnostic disc: run the sound test instead of the other pages" OFF)
+            if(T3_HW_SOUND_TEST)
+                if(NOT T3_HW_DIAGNOSTICS)
+                    message(FATAL_ERROR "T3_HW_SOUND_TEST needs T3_HW_DIAGNOSTICS=ON")
+                endif()
+                target_compile_definitions(tekken3_intro PRIVATE T3_HW_SOUND_TEST=1)
+            endif()
+            option(T3_TRACE "TEMPORARY: on-screen trace of what follows a skipped intro movie" OFF)
+            if(T3_TRACE)
+                target_sources(tekken3_intro PRIVATE src/saturn/trace.c)
+                target_compile_definitions(tekken3_intro PRIVATE T3_TRACE=1)
             endif()
             option(T3_TEST_SKIP_INTRO "Measurement builds: the cold boot skips the opening movies (never for a disc handed to a player)" OFF)
             if(T3_TEST_SKIP_INTRO)
@@ -2175,6 +2241,30 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
             target_compile_definitions(tekken3_menu PRIVATE T3_RANKING_ART=1)
         endif()
         target_include_directories(tekken3_menu PRIVATE "${_t3_menu_gen}" src/saturn src/game)
+        if(T3_TRACE)
+            target_sources(tekken3_menu PRIVATE src/saturn/trace.c)
+            target_compile_definitions(tekken3_menu PRIVATE T3_TRACE=1)
+        endif()
+        option(T3_NO_SCU_DMA "TEMPORARY: every program copies by CPU instead of SCU DMA" OFF)
+        if(T3_NO_SCU_DMA)
+            foreach(_t tekken3_intro tekken3_menu tekken3_saturn tekken3_force)
+                if(TARGET ${_t})
+                    target_compile_definitions(${_t} PRIVATE T3_NO_SCU_DMA=1)
+                endif()
+            endforeach()
+        endif()
+        option(T3_PACE_CYCLE "TEMPORARY: the fight changes its cadence (free, 30, 20 images/s) every 8 s and the DEBUG report names it" OFF)
+        if(T3_PACE_CYCLE)
+            foreach(_t tekken3_saturn tekken3_ball)
+                if(TARGET ${_t})
+                    target_compile_definitions(${_t} PRIVATE T3_PACE_CYCLE=1)
+                endif()
+            endforeach()
+        endif()
+        option(T3_COLOR_CHECK "TEMPORARY: title back colour says whether colour RAM and VDP1 VRAM hold the menu text" OFF)
+        if(T3_COLOR_CHECK)
+            target_compile_definitions(tekken3_menu PRIVATE T3_COLOR_CHECK=1)
+        endif()
         # Experimental Arcade music test (docs/ARCADE_MUSIC_ENGINE.md): the converter's output directory
         # (meta.bin, bank.bin, loads.bin, pages.bin; private, never in Git). L+R+START on the title opens it.
         set(T3_ARCADE_MUSIC_DIR "" CACHE PATH "Converted Arcade song for the menu's music test (private)")
@@ -2354,9 +2444,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     if(T3_FIGHTER_PACKS)
         # Ladder fight 10: the Ogre scene runs in this program (PHASE_OGRE) before the reload against True Ogre.
         target_compile_definitions(tekken3_saturn PRIVATE T3_OGRE_SCENE=1)
-        # Its code needs Work RAM High: the Master stack's deepest point in arcade fights was 10,940 bytes
-        # (main.c T3_STACK_PAINT, 2026-11), so 13 KB of the SDK's 16 KB reserve keep a 2.3 KB margin.
-        target_link_options(tekken3_saturn PRIVATE -Wl,--defsym=__stack_reserve=0x3400)
+        # Its code needs Work RAM High: the Master stack's deepest point was 10,940 bytes in arcade fights
+        # (main.c T3_STACK_PAINT, 2026-11) and 10,944 in the attract fights (2026-12-05, Ymir, 16,600 fields),
+        # so 12.5 KB of the SDK's 16 KB reserve keep a 1.8 KB margin.
+        target_link_options(tekken3_saturn PRIVATE -Wl,--defsym=__stack_reserve=0x3200)
     endif()
     if(T3_LADDER_SELFTEST)
         target_compile_definitions(tekken3_saturn PRIVATE T3_LADDER_SELFTEST=1)
@@ -2397,10 +2488,18 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         endforeach()
         target_include_directories(tekken3_fight_ball PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/game>")
         target_compile_definitions(tekken3_fight_ball PUBLIC T3_PSX_BALL=1)
+        # Ball's Work RAM High has no room for the simulation profile's instrumentation.
+        get_target_property(_t3_ball_lib_defs tekken3_fight_ball COMPILE_DEFINITIONS)
+        if(_t3_ball_lib_defs)
+            list(FILTER _t3_ball_lib_defs EXCLUDE REGEX "^T3_(SIM_PROFILE|POSE_HELPER_VERIFY)")
+            set_property(TARGET tekken3_fight_ball PROPERTY COMPILE_DEFINITIONS ${_t3_ball_lib_defs})
+        endif()
         get_target_property(_t3_ball_sources tekken3_saturn SOURCES)
         list(FILTER _t3_ball_sources EXCLUDE REGEX "practice_(icons|font|hud)\\.c$|practice-(commands|combos)\\.c$")
         # A replayed input fixture drives the versus program only; it would cost BALL.BIN High WRAM.
         list(FILTER _t3_ball_sources EXCLUDE REGEX "t3_private_input_tape\\.h$")
+        # The frame timeline measures the versus fight only.
+        list(FILTER _t3_ball_sources EXCLUDE REGEX "frame_timeline\\.c$")
         # The ball's own sounds (raw codes, key bank 3) join the versus sounds in BSFX.BIN (74 KB more of Sound RAM, Ball only:
         # the versus SFX.BIN stays as it is)
         set(_t3_ball_sfx_gen "")
@@ -2414,6 +2513,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
                 DEPENDS "${CMAKE_SOURCE_DIR}/scripts/extract_psx_sfx.py" "${T3_LOCAL_SFX}/SLUS_004.02" ${_t3_sfx_voice_inputs} VERBATIM)
             list(TRANSFORM _t3_ball_sources REPLACE "^${_t3_sfx_gen}/t3_local_sfx\\.h$" "${_t3_ball_sfx_gen}/t3_local_sfx.h")
         endif()
+        list(REMOVE_ITEM _t3_ball_sources src/saturn/pose_helper.c)
         add_executable(tekken3_ball ${_t3_ball_sources} src/saturn/ball_render.c src/saturn/ball_hud_art.c "${T3_LOCAL_BALL_DATA}")
         foreach(_t3_prop COMPILE_DEFINITIONS COMPILE_OPTIONS INCLUDE_DIRECTORIES LINK_LIBRARIES LINK_OPTIONS)
             get_target_property(_t3_value tekken3_saturn ${_t3_prop})
@@ -2423,12 +2523,20 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         endforeach()
         get_target_property(_t3_ball_defs tekken3_ball COMPILE_DEFINITIONS)
         list(REMOVE_ITEM _t3_ball_defs T3_REPLAY_INPUT_TAPE=1 T3_OGRE_SCENE=1)   # the Ogre scene is the arcade's
+        list(REMOVE_ITEM _t3_ball_defs T3_FRAME_TIMELINE=1 T3_PC_SAMPLE=1)   # the timeline measures the versus fight only
+        list(FILTER _t3_ball_defs EXCLUDE REGEX "^T3_SIM_PROFILE")
         # Ball's Work RAM High has no room for the base skeleton cache.
         list(FILTER _t3_ball_defs EXCLUDE REGEX "^T3_STATIC_BASE_CACHE")
+        # Nor for the pose helper's Master data (src/saturn/pose_helper.c).
+        list(REMOVE_ITEM _t3_ball_defs T3_POSE_HELPER=1)
+        # Nor for the Master's whole-actor path (36 bytes over with it).
+        list(REMOVE_ITEM _t3_ball_defs T3_MASTER_WHOLE_ACTOR=1)
         set_property(TARGET tekken3_ball PROPERTY COMPILE_DEFINITIONS ${_t3_ball_defs})
         get_target_property(_t3_ball_link tekken3_ball LINK_OPTIONS)
         if(_t3_ball_link)
             list(FILTER _t3_ball_link EXCLUDE REGEX "__stack_reserve")
+            # Its code needs 512 bytes of the SDK's 16 KB reserve; the fight runs with less (0x3400).
+            list(APPEND _t3_ball_link -Wl,--defsym=__stack_reserve=0x3e00)
             set_property(TARGET tekken3_ball PROPERTY LINK_OPTIONS ${_t3_ball_link})
         endif()
         get_target_property(_t3_link_depends tekken3_saturn LINK_DEPENDS)
@@ -2579,7 +2687,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     endif()
     if(T3_STAGE_CDDA)
         add_custom_command(
-            OUTPUT "${CMAKE_BINARY_DIR}/disc/music.cue" "${CMAKE_BINARY_DIR}/disc/music.bin"
+            OUTPUT "${CMAKE_BINARY_DIR}/disc/tekken3.cue" "${CMAKE_BINARY_DIR}/disc/tekken3.bin"
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/build_stage_cdda_disc.py"
                 --build "${CMAKE_BINARY_DIR}" --wav "${T3_STAGE_CDDA_WAV}" ${_t3_select_wav_args}
                 --libsaturn "${LIBSATURN_SOURCE_DIR}" --force
@@ -2591,7 +2699,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
                 "${LIBSATURN_SOURCE_DIR}/tools/iso_to_raw.py"
             VERBATIM COMMENT "Build private mixed-mode CD-audio disc")
         add_custom_target(tekken3_saturn_mixed_disc ALL
-            DEPENDS "${CMAKE_BINARY_DIR}/disc/music.cue" "${CMAKE_BINARY_DIR}/disc/music.bin")
+            DEPENDS "${CMAKE_BINARY_DIR}/disc/tekken3.cue" "${CMAKE_BINARY_DIR}/disc/tekken3.bin")
     endif()
 else()
     find_path(T3_SATURN_MATH_INCLUDE_DIR saturn/int_math.h

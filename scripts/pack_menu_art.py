@@ -291,18 +291,23 @@ class Fonts:
         table, advance, _, width, height, page, _, _ = struct.unpack_from(
             '<I5H2B', self.exe, FONT_TABLE - 0x80010000 + 0x800 + 16 * font)
         px, py = (page & 15) * 64, ((page >> 4) & 1) * 256
-        out = np.zeros((height, advance * len(text) + width), np.uint8)
+        margin = height // 4        # room for a sheared glyph's lean to the left
+        out = np.zeros((height, margin + advance * len(text) + width + margin), np.uint8)
         for n, char in enumerate(text):
             if char == ' ':
                 continue
-            uv, = struct.unpack_from('<H', self.exe, table - 0x80010000 + 0x800 + 2 * ord(char))
+            # The system font 1 has no slash: its table sends '/' to the glyph of '?'. The slash is the
+            # letter I leaning right (each row shifted by its height), the font's own strokes and shading.
+            lean = char == '/'
+            uv, = struct.unpack_from('<H', self.exe, table - 0x80010000 + 0x800 + 2 * ord('I' if lean else char))
             u0, v0 = uv & 255, uv >> 8
             for y in range(height):
+                shift = round((height / 2 - y) * 0.35) if lean else 0
                 for x in range(width):
                     packed = self.word(px + (u0 + x) // 4, py + v0 + y)
                     index = (packed >> (4 * ((u0 + x) & 3))) & 15
                     if index:       # glyphs are wider than their advance: never erase the last one's edge
-                        out[y, n * advance + x] = index
+                        out[y, margin + n * advance + x + shift] = index
         cols = np.where(out.any(axis=0))[0]
         return out[:, cols.min():cols.max() + 1]
 

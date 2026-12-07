@@ -15,7 +15,7 @@ class DiagnosticsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / 'mixed track.bin').write_bytes(b'audio and data')
-            cue = root / 'music.cue'
+            cue = root / 'tekken3.cue'
             cue.write_text('FILE "mixed track.bin" BINARY\n  TRACK 01 MODE1/2352\n')
             result = probe.disc_provenance(cue)
             self.assertEqual(result['disc_files_sha256']['mixed track.bin'],

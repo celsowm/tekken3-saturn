@@ -68,7 +68,7 @@ def main():
     for field in range(args.shots_from, args.frames - 1, args.every):
         shots += ['--screenshot-frame', str(field)]
     command = [sys.executable, str(ROOT / 'scripts/saturn_probe.py'), '--build', str(args.build),
-               '--disc', str(args.build / 'disc/music.cue'), '--bios', str(args.bios),
+               '--disc', str(args.build / 'disc/tekken3.cue'), '--bios', str(args.bios),
                '--libsaturn', str(args.libsaturn), '--out', str(args.out / 'run'),
                '--frames', str(args.frames), '--timeout', str(args.timeout),
                '--port2', 'none', '--device-script', str(script)] + shots

@@ -72,6 +72,10 @@ typedef struct {
     ];
 } tables_t;
 static tables_t g_tables[2] __attribute__((section(".wram_l"),aligned(4)));
+/* Per slot, the cell panorama's NBG0 scroll X, scroll Y, increment X, increment Y (registers 0x70..0x7E, high
+ * word first). Its line mapping is linear (one column, one increment, rows a fixed step apart), so whole-screen
+ * registers show it: a SAROO console showed the per-line table version as columns of cells at the wrong height. */
+static uint32_t g_nbg[2][4];
 /* A 16.16 line-scroll value as its table word pair (integer bits masked,
  * the fraction's top 8 bits in bits 15-8), high word first. */
 static inline uint32_t line_word(int32_t value,uint32_t integer_mask) {
@@ -121,6 +125,10 @@ static int same_camera(const sat_camera3d_t* camera) {
     return 1;
 }
 volatile uint32_t g_t3_vdp2_floor_updates, g_t3_stage_boot_step;
+#if !defined(T3_BALL_PROGRAM)   /* Tekken Ball has no room for the meter */
+volatile uint32_t g_t3_swap_holds[6],g_t3_swap_latency_sum,g_t3_swap_latency_count,g_t3_submit_field[4];
+static uint32_t g_last_swap_field;
+#endif
 #if defined(T3_STAGE_SPLIT_PROBE)
 /* W6.1 of docs/POST_VRAM_FRAME_RATE_PLAN.md: FRT (/128) per stage component.
  * [0] panorama lines, [1] line-table encode, [2] floor coefficients,
@@ -420,6 +428,15 @@ volatile uint32_t g_t3_particle_publish_audit[6];
  * in the middle of an SCU-DMA. */
 static void publish(uint32_t serial,void* user) {
     (void)user;
+#if !defined(T3_BALL_PROGRAM)
+    {   /* the frame-rate meter: how long the picture this swap replaces was shown, and how long this list took */
+        const uint32_t field=sat_field_count(),held=field-g_last_swap_field,submitted=g_t3_submit_field[serial&3u];
+        if(g_last_swap_field)++g_t3_swap_holds[held>5u?5u:held];
+        g_last_swap_field=field;
+        if(submitted && field-submitted<16u){g_t3_swap_latency_sum+=field-submitted;++g_t3_swap_latency_count;}
+        g_t3_submit_field[serial&3u]=0;
+    }
+#endif
 #if defined(T3_PARTICLE_PUBLISH_AUDIT)
     const volatile uint16_t* tvstat=(const volatile uint16_t*)0x25f80004u;
     const uint16_t start_time=sat_time_frc(),start_blank=*tvstat&8u;
@@ -458,7 +475,11 @@ static void publish(uint32_t serial,void* user) {
 #if defined(T3_PARTICLE_PUBLISH_AUDIT)
         audit_stage=1;
 #endif
-        copy_vram(LINE_SCROLL,g_tables[s].lines,sizeof g_tables[s].lines);
+        if(g_strip)copy_vram(LINE_SCROLL,g_tables[s].lines,sizeof g_tables[s].lines);
+        else {
+            volatile uint16_t* const reg=(volatile uint16_t*)0x25F80070u;
+            for(unsigned i=0;i<4u;++i){reg[2u*i]=(uint16_t)(g_nbg[s][i]>>16);reg[2u*i+1u]=(uint16_t)g_nbg[s][i];}
+        }
         /* The vertical viewport experiment uses four extra RAM scratch
          * entries, but VDP2 consumes only one coefficient per display line. */
         copy_vram(COEFFICIENT_A,g_tables[s].coefficients,HEIGHT*sizeof g_tables[s].coefficients[0]);
@@ -622,8 +643,15 @@ sat_result_t t3_stage_vdp2_init(void) {
     background.priority=1; background.transparent=1;
     g_t3_stage_boot_step=13;
     if((st=sat_vdp2_layer_configure(&background))!=SAT_OK)return st;
-    const sat_vdp2_line_scroll_config_t lines={SAT_VDP2_NBG0,1,1,1,0,0,0,LINE_SCROLL};
-    if((st=sat_vdp2_layer_line_scroll_enable(&lines))!=SAT_OK)return st;
+    /* The camera shrinks the picture (increments up to about 1.45). Hardware fetches enough for that only with
+     * horizontal reduction enabled (ZMCTL and two reads); without it the console tears the picture into columns,
+     * which the emulator does not show. Magnification 1/2 asks the SDK for it; the real increments are written later.
+     * Tekken Ball's strip (23/20) needs it as much as the panorama. */
+    if((st=sat_vdp2_layer_set_zoom(SAT_VDP2_NBG0,0x8000u,0x10000u))!=SAT_OK)return st;
+    if(g_strip) {
+        const sat_vdp2_line_scroll_config_t lines={SAT_VDP2_NBG0,1,1,1,0,0,0,LINE_SCROLL};
+        if((st=sat_vdp2_layer_line_scroll_enable(&lines))!=SAT_OK)return st;
+    }
     /* Index 0 is a floor texel the original leaves undrawn: stage 11's grates. */
     const sat_vdp2_rotation_bitmap_config_t config={
         .color_mode=SAT_VDP2_COLOR_MODE_256,.height_512=0,
@@ -672,7 +700,7 @@ sat_result_t t3_stage_vdp2_init(void) {
     if((st=sat_vdp2_screen_color_calc_set(SAT_VDP2_SCREEN_NBG1,1,0))!=SAT_OK)return st;
     if((st=sat_vdp2_color_calc_set_add(1))!=SAT_OK)return st;
 #endif
-    {
+    if(g_strip) {
         /* prepare packs NBG0's (x, y, increment) entries itself; they must be
          * the words the SDK's encoder writes for this layer. */
         const sat_vdp2_line_scroll_entry_t probe={0x12345678,-0x2468ACE,0x2ABCDu};
@@ -771,7 +799,22 @@ sat_result_t t3_stage_vdp2_prepare(const sat_camera3d_t* camera,int32_t center_x
 #endif
         line_words[0]=line_word(column,0x7FFu);
         line_words[1]=line_word(g_backdrop[y].y,0x7FFu);
-        line_words[2]=line_word((int32_t)g_backdrop[y].zoom,0x7u);
+        /* An increment within 1% of 1:1 is shown at exactly 1:1 (the fight's are 0xFF00). */
+        uint32_t zoom=g_backdrop[y].zoom;
+        if(zoom-0xFD80u<0x500u)zoom=0x10000u;
+        if(zoom>0x20000u)zoom=0x20000u;   /* the most that 1/2 reduction reads */
+        line_words[2]=line_word((int32_t)zoom,0x7u);
+        if(y==HEIGHT/2u){g_nbg[g_slot][0]=line_words[0];g_nbg[g_slot][2]=line_words[2];}
+    }
+    if(!g_strip) {
+        /* Rows a fixed step apart, from the middle half (the ends may be clamped at the picture's edges; past them
+         * the registers show the transparent rows around the picture, over the back colour). */
+        enum { Q1=HEIGHT/4, Q3=3*HEIGHT/4 };
+        int32_t step=(g_backdrop[Q3].y-g_backdrop[Q1].y)/(Q3-Q1);
+        step=(step+128)&~255;
+        if(step<256)step=256;
+        g_nbg[g_slot][1]=line_word(g_backdrop[HEIGHT/2].y-step*(HEIGHT/2),0x7FFu);
+        g_nbg[g_slot][3]=line_word(step,0x7u);
     }
     STAGE_SPLIT_ADD(1,lines_started);
     /* A floor tile is 64 dots and 1,800 PS1 units. The skin's world is 96 fx16
@@ -835,6 +878,7 @@ sat_result_t t3_stage_vdp2_sync(void) {
         {g_wall_depth,sizeof g_wall_depth},
 #endif
         {&g_tables[g_slot],sizeof g_tables[g_slot]},
+        {g_nbg[g_slot],sizeof g_nbg[g_slot]},
         {&g_previous_camera,sizeof g_previous_camera},{g_previous_center,sizeof g_previous_center},
         {&g_previous_turn,sizeof g_previous_turn},{&g_valid,sizeof g_valid},{&g_dirty,sizeof g_dirty},
         {(const void*)&g_t3_vdp2_floor_prepared,sizeof g_t3_vdp2_floor_prepared},

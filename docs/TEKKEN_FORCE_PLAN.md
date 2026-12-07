@@ -1,5 +1,36 @@
 # Tekken Force: plan
 
+Update (2026-11-29) — **the Force AI levels were wrong, and are fixed.** `src/saturn/force_main.c`
+shipped `force_ai_level[4]={3,4,5,5}` and `g_cpu_level=0` for the Doctor B. stage. The original
+uses **{0,3,4,5}** for levels 1-4 and **5** for Doctor B., so every level except level 4 ran its
+enemies at a higher AI level than the original — level 1 at 3 instead of 0.
+
+Evidence (the original's own AI records, not a fit to gameplay):
+- `AiReset` (`psx_ai.c:load_params`) copies 0x6E parameter bytes from
+  `AI_PARAMS + 0x44C*group + 0x6E*level` into the fighter's AI record at `+0x238`. Comparing those
+  bytes with `flow_force_run` and `flow_force_final`'s `ai_records` range gives an exact row match:
+  level 1 → row 0, level 2 → row 3, level 3 → row 4, level 4 and Doctor B. → row 5 (difficulty group
+  1 in every case). The 50 frames after each level change still hold the previous level's row, which
+  is the transition, not a third value.
+- The same record's `+0x32C` holds `FORCE_WORDS + 0x1E*group + 6*level`: `0x8002322E` on level 1
+  (group 1, level 0) and `0x80023240` on levels 2-4 (group 1, level 3), which agrees.
+- `FORCE_LAYOUT` (`0x800AE3D8`) is 1 in the original, matching `g_ai.force_layout = 1`.
+- The consequence on the disc: a level-1 enemy that should walk in and be killed instead held its
+  distance, so the level clock ran out before the section could be cleared. With the corrected table
+  the bot's first enemy dies at **clock 286 with the player at full health**, against clock 1222 with
+  21 damage taken before the fix; the original kills its first enemy at clock ~330 with full health.
+- `scripts/` tooling for the check is `scripts/force_oracle_export.py`'s trace reader plus the AI
+  tables in `build/saturn/generated/private_logic/t3_local_divmot.c`; the host suite still passes.
+
+Also measured while checking the port against the original: replaying the original's own
+`flow_force_run.pads` on the disc (character 4, the AI level fixed, input offset taken from the level
+clock) reproduces the original's level start **exactly for the first 150 clocks** — player x, z and
+camera are identical frame for frame. The fight afterwards diverges, which is expected: the AI's
+random stream depends on the whole boot, and a different boot gives a different but equally valid
+sequence of enemy decisions. Exact combat equality belongs to the host evaluator, which seeds the
+random state from the recording (`T3_ORIGINAL_MATCH_START`), not to a live boot.
+
+
 Status (2026-11-28): **A recorded ordinary-input replay plays level 1 of Tekken Force end to end, including the hand-off into the level-1 boss duel.** A separate three-actor
 Saturn executable builds, boots, and displays an animated player on the stage
 panorama. Physical-input conversion and elapsed-field scheduling are connected;
@@ -2217,3 +2248,9 @@ These tests exercise all four models and repeated independent rebinding,
 but do not prove a played four-stage run. Every movie was deleted after
 inspection. Screenshots, logs and saved state remain; the default build has
 all probes disabled. Ordinary duel compilation and the nine Force tests pass.
+
+### Retracted: the 2026-12-03 four-level clear
+
+The runs recorded on that date used a build with temporary debug cheats and are not a played clear. A
+continuous four-stage run, the third key and Doctor B. remain unproven. See
+[TEKKEN_FORCE_PLAYTHROUGH.md](TEKKEN_FORCE_PLAYTHROUGH.md).

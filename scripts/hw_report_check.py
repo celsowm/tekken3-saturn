@@ -85,7 +85,7 @@ def main():
         run = folder / 'run'
         result = subprocess.run(
             [sys.executable, str(ROOT / 'scripts/saturn_probe.py'), '--build', str(args.build),
-             '--disc', str(args.build / 'disc/music.cue'), '--bios', str(args.bios),
+             '--disc', str(args.build / 'disc/tekken3.cue'), '--bios', str(args.bios),
              '--libsaturn', str(args.libsaturn), '--out', str(run), '--frames', str(args.frames),
              '--timeout', str(args.timeout), '--device-script', str(script),
              '--screenshot-frame', str(INTRO + 630), '--screenshot-frame', str(args.frames - 100), '--capture-audio'],

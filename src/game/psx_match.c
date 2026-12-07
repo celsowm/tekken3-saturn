@@ -466,6 +466,38 @@ static int16_t force_screen_of(const t3_psx_match_t* match,const int32_t p[3]) {
     return (int16_t)s[0];
 }
 #endif
+#if defined(T3_POSE_HELPER_VERIFY)
+volatile uint32_t g_t3_pose_verify[3]; /* helped poses equal / different / unmasked slots differ */
+static int differ(const void* a,const void* b,unsigned n) {
+    const uint8_t *x=a,*y=b;
+    while(n--)if(*x++!=*y++)return 1;
+    return 0;
+}
+#endif
+/* The fighter whose local pose advance_core posted to config->pose_helper, and
+ * its opened stream. Only the simulation's processor uses it. */
+static struct {
+    const t3_psx_match_t* match;
+    const t3_motion_stream_t* stream;
+    unsigned index;
+} g_posted_pose;
+#if T3_PSX_FIGHTERS==2
+static int post_pose(t3_psx_match_t* match,unsigned index) {
+    t3_psx_fighter_t* f=&match->fighter[index];
+    const t3_psx_match_config_t* c=match->config;
+    const t3_motion_stream_t* stream;
+    /* Nothing between here and compose(index) changes this fighter's VM or
+     * pose stream: place and compose of the other fighter, and its own place,
+     * write only placement, blending and shared counters. */
+    if(t3_motion_open_cached(&f->pose_cache,f->vm.active_bank,f->vm.common,
+                             f->vm.move.animation_offset,&stream)!=1)return 0;
+    const t3_psx_pose_job_t job={stream,(unsigned)f->vm.clock.pose_frame-1u,&c->spline,
+                                 &c->ground_tables.trig,&c->ik};
+    c->pose_helper->post(c->pose_helper->user,&job);
+    g_posted_pose.match=match;g_posted_pose.stream=stream;g_posted_pose.index=index;
+    return 1;
+}
+#endif
 static int T3_SIM_IMPL(compose)(t3_psx_match_t* match,unsigned index) {
     t3_psx_fighter_t* f=&match->fighter[index];
     const t3_psx_match_config_t* c=match->config;
@@ -476,12 +508,49 @@ static int T3_SIM_IMPL(compose)(t3_psx_match_t* match,unsigned index) {
     t3_psx_joint_t root;
     uint32_t fk=0,mask=0;
     const unsigned frame=(unsigned)f->vm.clock.pose_frame-1u;
-    if(t3_motion_open_cached(&f->pose_cache,f->vm.active_bank,f->vm.common,
-                             f->vm.move.animation_offset,&stream)!=1)return 0;
+    const int posted=g_posted_pose.match==match && g_posted_pose.index==index;
+    if(posted) {
+        stream=g_posted_pose.stream;g_posted_pose.match=NULL;
+    } else if(t3_motion_open_cached(&f->pose_cache,f->vm.active_bank,f->vm.common,
+                                    f->vm.move.animation_offset,&stream)!=1)return 0;
     /* FK/IK consumes the pose stream's own root channels. World placement
      * separately uses root_move, which can differ during transition4/5. */
     f->pose_frames=stream->frames;
-    if(c->local_pose_cache) {
+    int helped=0;
+    if(posted) {
+        T3_SIM_START(local,T3_SIM_LOCAL_POSE);
+        t3_psx_pose_result_t r;
+        helped=c->pose_helper->collect(c->pose_helper->user,&r);
+        if(helped==1) {
+            __builtin_memcpy(f->pose,r.pose,sizeof(r.pose));
+            __builtin_memcpy(complete,r.complete,sizeof(r.complete));
+            fk=r.fk_mask;mask=r.mask;root_xx=r.root_xx;
+        }
+        T3_SIM_END(local);
+        if(helped<0)return 0;
+#if defined(T3_POSE_HELPER_VERIFY)
+        if(helped==1) {
+            /* The pose from this fighter's state now, against the helper's. */
+            const t3_motion_stream_t* fresh;
+            int16_t p[T3_PSX_POSE_CHANNELS],x;t3_psx_matrix_t o[T3_PSX_ROTATION_SLOTS];uint32_t ff,mm;
+            int same=t3_motion_open_cached(&f->pose_cache,f->vm.active_bank,f->vm.common,
+                                           f->vm.move.animation_offset,&fresh)==1 && fresh==stream &&
+                t3_psx_local_pose_direct(fresh,frame,&c->spline,&c->ground_tables.trig,&c->ik,NULL,
+                                         p,o,&ff,&mm,&x) &&
+                !differ(p,f->pose,sizeof(p)) && ff==fk && mm==mask && x==root_xx;
+            int unmasked=0;
+            for(unsigned k=0;same && k<T3_PSX_ROTATION_SLOTS;++k)
+                if(differ(&o[k],&complete[k],sizeof(o[k]))) {
+                    if(mask&(1u<<k))same=0;else unmasked=1;
+                }
+            ++g_t3_pose_verify[same?0:1];
+            if(unmasked)++g_t3_pose_verify[2];
+        }
+#endif
+    }
+    if(helped) {
+        /* the helper's result */
+    } else if(c->local_pose_cache) {
         T3_SIM_START(local,T3_SIM_LOCAL_POSE);
         const int posed=t3_psx_local_pose(stream,frame,&c->spline,&c->ground_tables.trig,&c->ik,
                c->local_pose_cache,f->pose,complete,&fk,&mask,&root_xx);
@@ -1238,6 +1307,15 @@ static int advance_core(t3_psx_match_t* n,t3_input_t p0,t3_input_t p1,t3_psx_rep
         if(c->character[i]!=20u)face_shape(n,f,i);
 #endif
     }
+#if T3_PSX_FIGHTERS==2
+    /* The second fighter's local pose (a quarter of a tick) is computed by the
+     * helper, if any, while this processor places and composes the first. */
+    g_posted_pose.match=NULL;
+    if(c->pose_helper && c->local_pose_cache && c->enable_body &&
+       (c->enable_rounds!=2 || n->fighter[1].body.active) &&
+       n->fighter[1].vm.clock.root_frame>=1 && n->fighter[1].vm.clock.pose_frame>=1 &&
+       !post_pose(n,1u))return 0;
+#endif
     for(unsigned i=0;i<T3_PSX_FIGHTERS;++i) {
         T3_MATCH_PHASE(150+i);
 #if T3_PSX_FIGHTERS>2
@@ -1252,6 +1330,7 @@ static int advance_core(t3_psx_match_t* n,t3_input_t p0,t3_input_t p1,t3_psx_rep
             if(record)replay_store(&n->fighter[i],&record[i]);
         }
     }
+    g_posted_pose.match=NULL; /* never collected: the helper's next job replaces it */
     T3_MATCH_PHASE(160);
     if(!t3_psx_match_effects_update(n,0))return 0;
     T3_MATCH_PHASE(161);

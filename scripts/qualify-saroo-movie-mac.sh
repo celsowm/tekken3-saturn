@@ -113,7 +113,7 @@ say "Computing reference signatures"
 python3 "$ROOT/scripts/check_movie_signature.py" "${MOVIES[@]}" | tee -a "$REPORT"
 for movie in "${MOVIES[@]}"; do shasum -a 256 "$movie" >> "$REPORT"; done
 
-CUE="$BUILD/disc/music.cue"
+CUE="$BUILD/disc/tekken3.cue"
 [[ -f "$CUE" ]] || CUE="$BUILD/disc/tekken3_saturn.cue"
 [[ -f "$CUE" ]] || die "Build succeeded but no expected CUE found under $BUILD/disc"
 say "Copying private disc and CUE dependencies to local SAROO package"

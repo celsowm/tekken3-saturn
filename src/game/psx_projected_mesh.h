@@ -31,4 +31,10 @@ int t3_psx_projected_mesh_step(t3_psx_vertex_exchange_t* state,
 int t3_psx_projected_mesh_build(const t3_psx_projected_part_t* parts, size_t part_count,
     const t3_psx_camera_matrix_t* view, const t3_psx_joint_t joints[T3_PSX_DRAW_PARTS],
     uint32_t joint_mask, t3_psx_projected_vertex_t* vertices, size_t vertex_count);
+/* The same, calling between() at a joint change every `every` parts or so: the
+ * caller's processor can do other work (a posted pose job) mid-build. */
+int t3_psx_projected_mesh_build_polled(const t3_psx_projected_part_t* parts, size_t part_count,
+    const t3_psx_camera_matrix_t* view, const t3_psx_joint_t joints[T3_PSX_DRAW_PARTS],
+    uint32_t joint_mask, t3_psx_projected_vertex_t* vertices, size_t vertex_count,
+    void (*between)(void), unsigned every);
 #endif

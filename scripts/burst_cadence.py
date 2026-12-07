@@ -72,7 +72,7 @@ def main():
     parser.add_argument('--device-script', type=Path,
                         help='input script for the fight program (defaults to neutral pads; a boot-to-fight build makes it hit)')
     args = parser.parse_args()
-    args.disc = args.build / 'disc/music.cue'
+    args.disc = args.build / 'disc/tekken3.cue'
     args.bin = args.bin or args.build / 'tekken3_saturn.app.bin'
     args.elf = args.elf or args.build / 'tekken3_saturn.elf'
     args.out.mkdir(parents=True, exist_ok=True)

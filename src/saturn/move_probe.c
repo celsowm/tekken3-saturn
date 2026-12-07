@@ -38,6 +38,9 @@ static uint32_t g_t3_pose_trace_tick;
 #endif
 
 #include "placement.h"
+#if defined(T3_POSE_HELPER)
+#include "pose_helper.h"
+#endif
 
 static t3_divmot_t g_bank __attribute__((section(".wram_l")));
 static t3_divmot_t g_common;
@@ -425,7 +428,8 @@ static uint32_t g_shadow_last_injected_epoch;
 #include "reference_replay.inc"
 #pragma GCC pop_options
 #endif
-sat_result_t t3_move_probe_init(void) {
+/* Load time only: size wins (Ball's Work RAM High is nearly full). */
+__attribute__((optimize("Os"))) sat_result_t t3_move_probe_init(void) {
 #if defined(T3_FIGHTER_PACKS)
     /* Each fighter's parts, radii and scale differ; the sphere joints do not. */
     for(unsigned i=0;i<2u;++i) {
@@ -553,6 +557,9 @@ void t3_move_probe_reset(unsigned round) {
 #if T3_LOCAL_POSE_CACHE_ENTRIES > 0
     t3_psx_local_pose_cache_init(&g_local_pose_cache,g_local_pose_entries,T3_LOCAL_POSE_CACHE_ENTRIES);
     g_owned_config.local_pose_cache=&g_local_pose_cache;
+#if defined(T3_POSE_HELPER)
+    g_owned_config.pose_helper=&t3_pose_helper;
+#endif
 #endif
     if(!t3_psx_ground_tables_bind((t3_psx_trig_t){t3_local_trig_blob,T3_LOCAL_TRIG_BYTES},
             t3_local_ground_blob,T3_LOCAL_GROUND_BYTES,&g_owned_config.ground_tables)){g_active=0;return;}
@@ -1624,7 +1631,10 @@ scene_view:
         v->facing=f->ground.root.x<=g_owned_match.fighter[1u-i].ground.root.x?1:-1;
         v->guarding=f->ground.guard!=0u;v->crouching=(f->ground.state&7u)==1u;
         v->stun=f->ground.recover_frames;
-        view->input_histories[i]=f->input;
+        /* view->input_histories is not copied: the owned match keeps its own
+         * history (f->input) and nothing reads the view's. The copy was 183
+         * bytes per fighter per tick, byte by byte (odd size) into the Slave's
+         * uncached alias of the view: the hottest memcpy on the Slave. */
     }
     return SAT_OK;
 #else

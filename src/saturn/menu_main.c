@@ -1,6 +1,6 @@
 /* The title and character select program (MENU.BIN).
  *
- * It runs 704x448 double-density interlace, apart from the 320x224 fight, and
+ * It runs 640x448 double-density interlace, apart from the 320x224 fight, and
  * hands the fight its picks through sat_exec. Both screens are one 352x448
  * VDP2 bitmap shown at 2x width (scripts/pack_menu_art.py bakes the frame, logo
  * and face grid into it); only what moves is VDP1: text, cursors, the glow and
@@ -27,6 +27,7 @@
 #include "force_save.h"
 #endif
 #include "disc.h"
+#include "trace.h"
 #include "menu_layout.h"
 #include "run_rules.h"
 #include "run_save.h"
@@ -49,6 +50,7 @@
 #endif
 #include "menu_text.h"
 #include "saturn/app.h"
+#include "saturn/dma.h"
 #include "saturn/time.h"
 #include "saturn/audio.h"
 #include "saturn/color.h"
@@ -66,7 +68,7 @@
 const char* t3_fighter_name(unsigned id);
 
 enum {
-    SCREEN_W=704, SCREEN_H=448, BG_STRIDE=512, BG_BASE=0, BG_BANK=0, SPR_BANK=7,
+    SCREEN_W=704, DISPLAY_W=640, MENU_BG_ZOOM=0x20000*DISPLAY_W/SCREEN_W, SCREEN_H=448, BG_STRIDE=512, BG_BASE=0, BG_BANK=0, SPR_BANK=7,
     BG_HEADER=12+512, PORT_STRIDE=128, PORT_BYTES=PORT_STRIDE*MENU_PORT_H, PORT_PAL_WORDS=92,
     PORT_HEADER=4, PORT_FILE=PORT_HEADER+PORT_PAL_WORDS*2+PORT_BYTES, FIGHTERS=21, SILHOUETTE=21,
     FONT_SETS=3, TILE_BASE=0x40000, TILE_BANK=1,
@@ -158,7 +160,7 @@ static void init_fonts(void) {
 }
 
 static void init_video(void) {
-    sat_video_config_t video={SCREEN_W,SCREEN_H,SAT_VIDEO_AUTO,0};
+    sat_video_config_t video={DISPLAY_W,SCREEN_H,SAT_VIDEO_AUTO,0};
     sat_vdp2_layer_config_t layer;
     SAT_PANIC_IF_ERROR(sat_init(&video));
     /* The VDP1 framebuffer holds whatever the last program left until the first frame is drawn, and
@@ -189,14 +191,14 @@ static void init_video(void) {
     layer.transparent=0;
     for(unsigned i=0;i<4;++i)layer.plane_address[i]=TILE_BASE;
     SAT_PANIC_IF_ERROR(sat_vdp2_layer_configure(&layer));
-    SAT_PANIC_IF_ERROR(sat_vdp2_layer_set_zoom(SAT_VDP2_NBG1,0x20000u,0x10000u));
+    SAT_PANIC_IF_ERROR(sat_vdp2_layer_set_zoom(SAT_VDP2_NBG1,MENU_BG_ZOOM,0x10000u));
     SAT_PANIC_IF_ERROR(sat_vdp2_layer_set_enabled(SAT_VDP2_NBG1,0));
     SAT_PANIC_IF_ERROR(sat_vdp2_layer_set_scroll(SAT_VDP2_NBG0,0,0));
     SAT_PANIC_IF_ERROR(sat_vdp2_back_color_set(SAT_COLOR_BLACK));
     SAT_PANIC_IF_ERROR(sat_vdp2_color_offset_enable(LAYERS,SAT_VDP2_COLOR_OFFSET_A));
 }
 
-/* NBG0: the baked 352 x 448 pictures, 352 columns over 704 dots. */
+/* NBG0: the baked 352 x 448 pictures, 352 columns over the 640 dots. */
 static sat_result_t backdrop_layer(void) {
     sat_vdp2_layer_config_t layer;
     sat_vdp2_layer_config_default(SAT_VDP2_NBG0,&layer);
@@ -208,7 +210,7 @@ static sat_result_t backdrop_layer(void) {
     layer.transparent=1;
     for(unsigned i=0;i<4;++i)layer.plane_address[i]=BG_BASE;
     SAT_TRY(sat_vdp2_layer_configure(&layer));
-    SAT_TRY(sat_vdp2_layer_set_zoom(SAT_VDP2_NBG0,0x20000u,0x10000u));
+    SAT_TRY(sat_vdp2_layer_set_zoom(SAT_VDP2_NBG0,MENU_BG_ZOOM,0x10000u));
     return sat_vdp2_layer_set_scroll(SAT_VDP2_NBG0,0,0);
 }
 
@@ -378,8 +380,9 @@ static void frame_end(void) {
 }
 
 /* Text in baked-bitmap coordinates (352 wide): the screen is twice as wide. */
+static int dx(int x);
 static void text(unsigned set,const char* s,int bg_cx,int y) {
-    (void)sat_ascii_font_draw_text_screen_centered_indexed8(&g_font[set],s,bg_cx*2,y,14,0,0);
+    (void)sat_ascii_font_draw_text_screen_centered_indexed8(&g_font[set],s,dx(bg_cx*2),y,14,0,0);
 }
 
 /* The strings in the original fonts (TEXT.BIN, scripts/pack_menu_art.py): glyph codes ready for the
@@ -426,10 +429,25 @@ static void load_text_group(unsigned group) {
                 (uint16_t)be16(g_text_data[i]+2),(uint16_t)be16(g_text_data[i]+4),g_pal,SPR_BANK));
 }
 
+/* The screens are laid out 704 dots wide (the baked pictures at 2x), but shown 640 wide: 704 needs the 352 clock
+ * (VDP2 manual 2.4, TVMD HRESO: switched only by the Boot ROM's clock change, which resets VDP1, VDP2 and the
+ * sound), and a console left at the 320 clock then sends a picture a TV cannot lock to. Every VDP1 x goes through
+ * here; the VDP2 layers get the same factor in their zoom. */
+static int dx(int x) {
+    const int scaled=x*DISPLAY_W;
+    return (scaled>=0?scaled+SCREEN_W/2:scaled-SCREEN_W/2)/SCREEN_W;
+}
+
+static sat_result_t sprite_screen(const sat_vdp1_texture_t* t,int cx,int cy,int w,int h,uint16_t pal) {
+    const int left=dx(cx-w/2),right=dx(cx-w/2+w);
+    return sat_draw_sprite_scaled_screen(t,(int16_t)((left+right)/2),(int16_t)cy,(uint16_t)(right-left),
+                                         (uint16_t)h,pal);
+}
+
 /* Draws picture `id` with its left edge at bg_x (352-wide units) and its middle at screen y. */
 static void pic_left(unsigned id,int bg_x,int y) {
     const unsigned w=be16(g_text_data[id]+2),h=be16(g_text_data[id]+4);
-    (void)sat_draw_sprite_scaled_screen(&g_tx[id],(int16_t)(bg_x*2+(int)w),(int16_t)y,(uint16_t)(w*2),
+    (void)sprite_screen(&g_tx[id],(int16_t)(bg_x*2+(int)w),(int16_t)y,(uint16_t)(w*2),
                                         (uint16_t)h,0);
 }
 
@@ -439,7 +457,8 @@ static void pic(unsigned id,int bg_cx,int y) {
 }
 
 static void rect(int x,int y,int w,int h,unsigned code) {
-    (void)sat_draw_rect_screen((int16_t)x,(int16_t)y,(uint16_t)w,(uint16_t)h,(uint16_t)code);
+    const int left=dx(x),right=dx(x+w);
+    (void)sat_draw_rect_screen((int16_t)left,(int16_t)y,(uint16_t)(right-left),(uint16_t)h,(uint16_t)code);
 }
 
 /* ---- title ---- */
@@ -467,9 +486,94 @@ static void prompt(const pads_t* pads,unsigned frame) {
     pic(pads->pad[1].connected?TX_PROMPT_BOTH:TX_PROMPT_ONE,MENU_BG_W/2,TITLE_PROMPT_Y+12);
 }
 
+#if defined(T3_COLOR_CHECK)
+/* TEMPORARY (T3_COLOR_CHECK): on a console the title's text comes out in wrong colours. Compares what the VDP2
+ * colour RAM and the VDP1 VRAM hold with what was uploaded, and shows the answer as the back colour behind the logo:
+ * blue all equal, red colour RAM differs, green the pictures differ, yellow both. */
+static void color_check(void) {
+    const volatile uint16_t* cram=(const volatile uint16_t*)0x25F00000u+SPR_BANK*256u;
+    int cram_bad=0,vram_bad=0;
+    for(unsigned i=1;i<256u;++i)if((cram[i]&0x7FFFu)!=(g_pal[i]&0x7FFFu))cram_bad=1;
+    for(unsigned i=0;i<TX_COUNT;++i) {
+        if(g_text_data[i][0]!=0u || !g_tx[i].valid)continue;
+        const volatile uint8_t* vram=(const volatile uint8_t*)0x25C00000u+(uint32_t)g_tx[i].srca*8u;
+        const uint32_t bytes=(uint32_t)be16(g_text_data[i]+2)*be16(g_text_data[i]+4);
+        for(uint32_t k=0;k<bytes;++k)if(vram[k]!=g_text_data[i][6u+k]){vram_bad=1;break;}
+    }
+    (void)sat_vdp2_layer_set_enabled(SAT_VDP2_NBG0,0);   /* the logo would hide the back colour */
+    (void)sat_vdp2_back_color_set(cram_bad&&vram_bad?SAT_BGR555(31,31,0):cram_bad?SAT_BGR555(31,0,0)
+                                  :vram_bad?SAT_BGR555(0,31,0):SAT_BGR555(0,0,31));
+}
+#endif
+
+#if defined(T3_COLOR_CHECK)
+/* TEMPORARY: SCU DMA from Work RAM-H into VDP1 VRAM, VDP2 VRAM and colour RAM, read back by the CPU. Per target:
+ * the status register right after the start, polls until idle, words wrong, words never written (still the fill),
+ * then words wrong again after a further pause. */
+typedef struct { uint32_t addr,bytes,dsta,polls,wrong,untouched,later,result; } dma_probe_t;
+static dma_probe_t g_dma_probe[3];
+static uint32_t g_dma_src[1024] __attribute__((aligned(16)));
+static void dma_probe_run(void) {
+    uint32_t vdp1=0;
+    (void)sat_vdp1_vram_reserve(4096,&vdp1);
+    const uint32_t targets[3][2]={{0x25C00000u+vdp1,4096u},{0x25E7E000u,4096u},{0x25F00C00u,512u}};
+    for(unsigned i=0;i<1024u;++i)g_dma_src[i]=0x9E3779B1u*(i+1u);
+    /* Test 0 reads only from the first 128 KiB boundary inside the buffer on (never crossing it); test 1 is the
+     * whole buffer through sat_dma_copy, which now splits at the boundary; test 2 colour RAM. */
+    const uint32_t base=(uint32_t)(uintptr_t)g_dma_src&0x07FFFFFFu;
+    const uint32_t skip=((base+0x1FFFFu)&~0x1FFFFu)-base<4096u?((base+0x1FFFFu)&~0x1FFFFu)-base:0u;
+    for(unsigned t=0;t<3u;++t) {
+        dma_probe_t* r=&g_dma_probe[t];
+        volatile uint16_t* dst=(volatile uint16_t*)targets[t][0];
+        const uint32_t words=targets[t][1]/2u;
+        const uint32_t from=t==0u?skip:0u;
+        r->addr=(uint32_t)(uintptr_t)g_dma_src+from;r->bytes=targets[t][1]-from;
+        for(uint32_t k=0;k<words;++k)dst[k]=0x1111u;
+        for(uint32_t k=0;k<from/2u;++k)dst[k]=((const uint16_t*)g_dma_src)[k];
+        if(t==1u)r->result=(uint32_t)sat_dma_copy((void*)targets[t][0],g_dma_src,targets[t][1]);
+        else r->result=(uint32_t)sat_dma_start(0,(const uint8_t*)g_dma_src+from,(uint8_t*)targets[t][0]+from,
+                                                targets[t][1]-from);
+        r->dsta=*(volatile uint32_t*)0x25FE007Cu;
+        r->polls=0;
+        while(sat_dma_busy(0) && r->polls<10000000u)++r->polls;
+        (void)sat_dma_wait(0);
+        const uint16_t* want=(const uint16_t*)g_dma_src;
+        r->wrong=r->untouched=0;
+        for(uint32_t k=0;k<words;++k){const uint16_t v=dst[k];if(v!=want[k]){++r->wrong;if(v==0x1111u)++r->untouched;}}
+        for(volatile uint32_t d=0;d<2000000u;++d){}
+        r->later=0;
+        for(uint32_t k=0;k<words;++k)if(dst[k]!=want[k])++r->later;
+    }
+}
+static void hex8(char* out,uint32_t v){for(int i=7;i>=0;--i){out[i]="0123456789ABCDEF"[v&15u];v>>=4;}out[8]=0;}
+static void dma_probe_draw(void) {
+    static const char* names[3]={"VDP1 FROM BOUNDARY","VDP2 SPLIT COPY","COLOUR RAM"};
+    char line[64],h[9];
+    hex8(h,g_dma_probe[0].addr);
+    __builtin_memcpy(line,"FROM ",5);__builtin_memcpy(line+5,h,9);
+    text(0,line,MENU_BG_W/2,20);
+    for(unsigned t=0;t<3u;++t) {
+        const dma_probe_t* r=&g_dma_probe[t];
+        const uint32_t vals[6]={r->result,r->dsta,r->polls,r->wrong,r->untouched,r->later};
+        static const char* labels[6]={"RES","DSTA","POLL","WRONG","UNTOUCH","LATER"};
+        text(2,names[t],MENU_BG_W/2,44+t*76);
+        for(unsigned k=0;k<6u;++k) {
+            unsigned n=0;
+            for(const char* c=labels[k];*c;)line[n++]=*c++;
+            line[n++]=' ';hex8(line+n,vals[k]);
+            text(0,line,k<3u?MENU_BG_W/4:MENU_BG_W*3/4,60+t*76+(int)(k%3u)*16);
+        }
+    }
+}
+#endif
+
 static void copyright(void) {
     pic_left(TX_COPYRIGHT,43,TITLE_COPY_Y0+8);
     pic_left(TX_RESERVED,43,TITLE_COPY_Y1+8);
+#if defined(T3_COLOR_CHECK)
+    color_check();
+    dma_probe_draw();
+#endif
 }
 
 #if defined(T3_ARCADE_MUSIC_TEST) || defined(T3_ADX_MUSIC_TEST)
@@ -583,7 +687,9 @@ static int adx_test_requested(const pads_t* pads) {
 /* Returns the chosen mode; the profiler flag may change in OPTION. */
 static unsigned title_flow(void) {
     pads_t pads;
+    T3TRACE("TITLE LOAD BG", 0);
     SAT_PANIC_IF_ERROR(load_backdrop("TITLEBG.BIN"));
+    T3TRACE("TITLE BG OK", 0);
 title:
     for(;;) {
         /* NAMCO PRESENTS: 32 frames in, at least 90 up, 32 out. */
@@ -614,6 +720,7 @@ title:
             MUSIC_TEST_HOOK(&pads) ADX_TEST_HOOK(&pads)
             if(pads.pad[0].pressed&SAT_PAD_START) {sfx(SFX_START);goto menu;}
         }
+        T3TRACE("TITLE UP",0);
         fade(0);
         for(unsigned f=0,t0=g_now;f<300;f=g_now-t0) {
             frame_begin(&pads);
@@ -865,7 +972,8 @@ static sat_result_t rank_stage_load(unsigned usage_total) {
     for(unsigned plane=0;plane<4u;++plane)layer.plane_address[plane]=RANK_STAGE_NAMES+(plane&1u)*2u*RANK_STAGE_PAGE;
     layer.priority=2;layer.transparent=1;
     SAT_TRY(sat_vdp2_layer_configure(&layer));
-    return sat_vdp2_layer_set_zoom(SAT_VDP2_NBG0,RANK_STAGE_ZOOM,RANK_STAGE_ZOOM);
+    return sat_vdp2_layer_set_zoom(SAT_VDP2_NBG0,
+                                   (uint32_t)((uint64_t)RANK_STAGE_ZOOM*DISPLAY_W/SCREEN_W),RANK_STAGE_ZOOM);
 }
 
 /* The view `frames` after the ranking began: 3 of 4,096 angle units a frame is 1.5 columns (16.16; the 32-bit wrap
@@ -909,7 +1017,7 @@ static void rank_header(unsigned page,const char* title) {
     if(g_rank_heads) {
         const sat_vdp1_texture_t head={(uint16_t)(g_port_tex[0].srca+page*RANK_HEAD_TEXELS/8u),RANK_HEAD_W,RANK_HEAD_H,
                                        SPR_BANK,1,SAT_VDP1_TEXTURE_INDEXED8};
-        (void)sat_draw_sprite_scaled_screen(&head,SCREEN_W/2,RANK_HEAD_Y+RANK_HEAD_H/2,RANK_HEAD_W*2,RANK_HEAD_H,0);   /* centre */
+        (void)sprite_screen(&head,SCREEN_W/2,RANK_HEAD_Y+RANK_HEAD_H/2,RANK_HEAD_W*2,RANK_HEAD_H,0);   /* centre */
         return;
     }
     text(2,title,MENU_BG_W/2,302);
@@ -1101,22 +1209,22 @@ static sat_result_t team_faces_load(void) {
 static void team_face(unsigned id,int x,int y) {
     id=t3_select_face(id);
     if(id>=TEAM_FACE_COUNT || !g_team_faces_ready)return;
-    (void)sat_draw_sprite_scaled_screen(&g_team_faces[id],(int16_t)(x*2),(int16_t)y,
+    (void)sprite_screen(&g_team_faces[id],(int16_t)(x*2),(int16_t)y,
                                         TEAM_FACE_W*2,TEAM_FACE_H,0);
 }
 
 static void team_face_small(unsigned id,int x,int y) {
     id=t3_select_face(id);
     if(id>=TEAM_FACE_COUNT || !g_team_faces_ready)return;
-    (void)sat_draw_sprite_scaled_screen(&g_team_faces[id],(int16_t)(x*2),(int16_t)y,26,28,0);
+    (void)sprite_screen(&g_team_faces[id],(int16_t)(x*2),(int16_t)y,26,28,0);
 }
 
 static void team_face_defeated(unsigned id,int x,int y) {
     id=t3_select_face(id);
     if(id>=TEAM_FACE_COUNT || !g_team_faces_ready)return;
     const int cx=x*2;
-    const sat_scaled_sprite_cmd_t cmd={(int16_t)(cx-TEAM_FACE_W-SCREEN_W/2),
-        (int16_t)(y-TEAM_FACE_H/2-SCREEN_H/2),(int16_t)(cx+TEAM_FACE_W-1-SCREEN_W/2),
+    const sat_scaled_sprite_cmd_t cmd={(int16_t)dx(cx-TEAM_FACE_W-SCREEN_W/2),
+        (int16_t)(y-TEAM_FACE_H/2-SCREEN_H/2),(int16_t)(dx(cx+TEAM_FACE_W-SCREEN_W/2)-1),
         (int16_t)(y+TEAM_FACE_H/2-1-SCREEN_H/2),&g_team_faces[id],0,SAT_SPRITE_FLAG_MESH};
     (void)sat_draw_sprite_scaled(&cmd);
 }
@@ -1223,8 +1331,8 @@ static int team_result_flow(void) {
                 xa=x1;ya=139;xb=x1+(x0-x1)*(int)step/8;yb=139-36*(int)step/8;
             }
             const unsigned code=fights[i].winner==0?CODE_P1:fights[i].winner==1?CODE_GOLD:CODE_GREY;
-            const sat_line_cmd_t line={(int16_t)(xa-SCREEN_W/2),(int16_t)(ya-SCREEN_H/2),
-                (int16_t)(xb-SCREEN_W/2),(int16_t)(yb-SCREEN_H/2),(uint16_t)code,0};
+            const sat_line_cmd_t line={(int16_t)dx(xa-SCREEN_W/2),(int16_t)(ya-SCREEN_H/2),
+                (int16_t)dx(xb-SCREEN_W/2),(int16_t)(yb-SCREEN_H/2),(uint16_t)code,0};
             (void)sat_vdp1_draw_line(&line);
         }
         for(unsigned side=0;side<2;++side) {
@@ -1360,7 +1468,7 @@ static sat_result_t load_names(void) {
 
 static void draw_name(unsigned id,int bg_cx,int plate_y) {
     const int centre=NAME_W/2-(g_name_extent[id][0]+g_name_extent[id][1])/2;
-    (void)sat_draw_sprite_scaled_screen(&g_name[id],(int16_t)((bg_cx+centre)*2),
+    (void)sprite_screen(&g_name[id],(int16_t)((bg_cx+centre)*2),
         (int16_t)(plate_y+NAME_H/2),NAME_W*2,NAME_H,0);
 }
 
@@ -1392,7 +1500,7 @@ static void ball_spin_draw(unsigned type,int x,int y) {
     }
     const sat_vdp1_texture_t frame={(uint16_t)(g_port_tex[1].srca+((g_now/6u)%SPIN_FRAMES)*(SPIN_W*SPIN_H/8u)),SPIN_W,SPIN_H,SPR_BANK,1,
                                     SAT_VDP1_TEXTURE_INDEXED8};
-    (void)sat_draw_sprite_scaled_screen(&frame,(int16_t)x,(int16_t)y,SPIN_W*3,100,0);
+    (void)sprite_screen(&frame,(int16_t)x,(int16_t)y,SPIN_W*3,100,0);
 }
 
 /* Tekken Ball's type choice after the player's fighter (select_sim.py BallHooks side_select / draw, volley.ovl FUN_800B569C and
@@ -1428,7 +1536,7 @@ static void ball_arrow(const int16_t* xy) {
     sat_quad2_t quad;
     for(unsigned k=0;k<4u;++k) {
         const unsigned v=k<3u?k:2u;
-        quad.x[k]=(int16_t)(ball_x(xy[2*v])*2-SCREEN_W/2);
+        quad.x[k]=(int16_t)dx(ball_x(xy[2*v])*2-SCREEN_W/2);
         quad.y[k]=(int16_t)(ball_y(xy[2*v+1])-SCREEN_H/2);
     }
     (void)sat_draw_quad2_polygon(&quad,CODE_ARROW);
@@ -1470,9 +1578,17 @@ static void ball_small_draw(unsigned type,int x,int y) {
         g_small_loaded=(int)type;
     }
     const sat_vdp1_texture_t frame={(uint16_t)(base+((g_now/6u)%SML_FRAMES)*(SML_W*SML_H/8u)),SML_W,SML_H,SPR_BANK,1,SAT_VDP1_TEXTURE_INDEXED8};
-    (void)sat_draw_sprite_scaled_screen(&frame,(int16_t)x,(int16_t)y,SML_W*3,61,0);
+    (void)sprite_screen(&frame,(int16_t)x,(int16_t)y,SML_W*3,61,0);
 }
 
+/* A locked character has no cell: its face, which the picture behind has, is covered. Every frame the picture shows,
+ * the fade-out after the pick included, or the faces flash for a moment. */
+static void cover_locked_cells(void) {
+    for(unsigned r=0;r<T3_SELECT_ROWS;++r)
+        for(unsigned c=0;c<T3_SELECT_DRAWN_COLUMNS;++c)
+            if(!t3_select_cell_unlocked((t3_select_cursor_t){(uint8_t)r,(uint8_t)c},g_unlocks.unlocked))
+                rect((SEL_GRID_X+(int)c*SEL_PITCH)*2,SEL_GRID_Y+(int)r*SEL_ROW_PITCH,SEL_CELL_W*2,SEL_CELL_H,CODE_BLACK);
+}
 static sat_result_t load_portrait(unsigned side,unsigned id) {
     const unsigned offset=side?SLOT_B-1u:SLOT_A-1u;
     __builtin_memcpy(g_io,g_port_cache[id],PORT_FILE);
@@ -1612,7 +1728,7 @@ static void select_flow(uint8_t picks[2],int ladder,int force) {
                 for(unsigned i=0;i<GLOW_BANDS;++i)
                     rect((bg_x-2)*2,SEL_PORT_Y+(int)i*band,(MENU_PORT_W+4)*2,
                          i+1==GLOW_BANDS?SEL_GLOW_H-(int)i*band:band,(side?GLOW_P2:GLOW_P1)+i);
-                (void)sat_draw_sprite_scaled_screen(&g_port_tex[side],(int16_t)((bg_x+MENU_PORT_W/2)*2),
+                (void)sprite_screen(&g_port_tex[side],(int16_t)((bg_x+MENU_PORT_W/2)*2),
                     (int16_t)(SEL_SPRITE_Y+MENU_PORT_H/2),PORT_STRIDE*2,MENU_PORT_H,0);
             }
             if(id!=SILHOUETTE)draw_name(id==20u?14u:id,bg_x+MENU_PORT_W/2,SEL_PLATE_Y);
@@ -1644,15 +1760,12 @@ static void select_flow(uint8_t picks[2],int ladder,int force) {
             const unsigned left=(SELECT_FRAMES-elapsed+SELECT_TIMER_UNIT-1u)/SELECT_TIMER_UNIT;
             for(unsigned digit=0;digit<2;++digit) {
                 const unsigned value=digit?left%10u:(left/10u)%10u;
-                (void)sat_draw_sprite_scaled_screen(&g_tx[TX_DIGIT0+value],
+                (void)sprite_screen(&g_tx[TX_DIGIT0+value],
                     (int16_t)(MENU_BG_W+(int)digit*50-25),(int16_t)252,48,38,0);
             }
         }
         /* A locked character has no cell: its face is covered (the original builds the grid from the unlocked ones). */
-        for(unsigned r=0;r<T3_SELECT_ROWS && !ball_phase;++r)
-            for(unsigned c=0;c<T3_SELECT_DRAWN_COLUMNS;++c)
-                if(!t3_select_cell_unlocked((t3_select_cursor_t){(uint8_t)r,(uint8_t)c},g_unlocks.unlocked))
-                    rect((SEL_GRID_X+(int)c*SEL_PITCH)*2,SEL_GRID_Y+(int)r*SEL_ROW_PITCH,SEL_CELL_W*2,SEL_CELL_H,CODE_BLACK);
+        if(!ball_phase)cover_locked_cells();
         for(unsigned side=0;side<2 && !ball_phase;++side) {
             if(cursor[side].column>=T3_SELECT_DRAWN_COLUMNS)continue;
             if(side&&empty1)continue;
@@ -1691,6 +1804,7 @@ static void select_flow(uint8_t picks[2],int ladder,int force) {
     for(unsigned f=0,t0=g_now;f<FADE_FRAMES;f=g_now-t0) {
         fade(-(int)(f*255/FADE_FRAMES));
         frame_begin(&pads);
+        if(!ball_phase)cover_locked_cells();   /* the picture is still the select's: no flash of the locked faces */
         frame_end();
     }
 }
@@ -1772,7 +1886,7 @@ static void force_faces_load(const t3_force_handoff_t* run) {
     layer.transparent=1;
     for(unsigned i=0;i<4;++i)layer.plane_address[i]=TILE_BASE;
     (void)sat_vdp2_layer_configure(&layer);
-    (void)sat_vdp2_layer_set_zoom(SAT_VDP2_NBG1,0x20000u,0x10000u);
+    (void)sat_vdp2_layer_set_zoom(SAT_VDP2_NBG1,MENU_BG_ZOOM,0x10000u);
     (void)sat_vdp2_layer_set_scroll(SAT_VDP2_NBG1,0,0);
     (void)sat_vdp2_layer_set_enabled(SAT_VDP2_NBG1,1);
 }
@@ -1810,7 +1924,7 @@ static unsigned force_result_draw(const t3_force_handoff_t* run,unsigned shown,u
     int y=120;
     for(unsigned i=0;i<2u*FR_RAMP_STEPS;++i)
         rect(bg_x*2,bg_y+(int)i*band,MENU_PORT_W*2,i+1u==2u*FR_RAMP_STEPS?MENU_PORT_H-(int)i*band:band,FR_RAMP+i);
-    (void)sat_draw_sprite_scaled_screen(&g_port_tex[0],(int16_t)((bg_x+MENU_PORT_W/2)*2),
+    (void)sprite_screen(&g_port_tex[0],(int16_t)((bg_x+MENU_PORT_W/2)*2),
         (int16_t)(bg_y+MENU_PORT_H/2),PORT_STRIDE*2,MENU_PORT_H,0);
     rect((bg_x-2)*2,bg_y-FR_EDGE_ROWS,(MENU_PORT_W+4)*2,FR_EDGE_ROWS,CODE_WHITE);
     rect((bg_x-2)*2,bg_y+MENU_PORT_H,(MENU_PORT_W+4)*2,FR_EDGE_ROWS,CODE_WHITE);
@@ -2262,12 +2376,24 @@ static void unlocks_store(void) {
 int main(void) {
     uint32_t arg_bytes=0;
     uint8_t arg[SAT_EXEC_ARG_MAX];
+    T3TRACE("MENU STARTED", 0);
     init_video();
+#if defined(T3_COLOR_CHECK)
+    dma_probe_run();
+#endif
+#if defined(T3_NO_SCU_DMA)
+    sat_dma_set_enabled(0);
+#endif
+    T3TRACE("MENU VIDEO OK", 0);
     SAT_PANIC_IF_ERROR(t3_disc_volume(&g_volume));
+    T3TRACE("MENU DISC OK", 0);
     init_sfx();
+    T3TRACE("MENU SFX OK", 0);
     SAT_PANIC_IF_ERROR(read_text());
     load_text_group(0);
+    T3TRACE("MENU TEXT OK", 0);
     int got_arg=sat_exec_arg(arg,sizeof arg,&arg_bytes)==SAT_OK;
+    T3TRACE("MENU ARG BYTES",arg_bytes);
     if(got_arg && (arg_bytes==BOOT_ARG_BYTES || arg_bytes==BOOT_ARG_BYTES+sizeof g_team_handoff)) {
         __builtin_memcpy(g_arg,arg,sizeof g_arg);
         if(arg_bytes>BOOT_ARG_BYTES)__builtin_memcpy(&g_team_handoff,arg+BOOT_ARG_BYTES,sizeof g_team_handoff);
@@ -2308,20 +2434,28 @@ int main(void) {
         }
     }
 #endif
-    (void)t3_unlock_save_load(&g_unlocks,g_save_workspace,sizeof g_save_workspace);
+#ifdef T3_TRACE
+    saturn_debug_probe_start();
+#endif
+    T3TRACE("SAVE UNLOCK READ",g_arg[0]);
+    { const sat_result_t unlocked=t3_unlock_save_load(&g_unlocks,g_save_workspace,sizeof g_save_workspace);
+      T3TRACE("SAVE UNLOCK RC",unlocked); (void)unlocked; }
 #if defined(T3_UNLOCK_PROBE_CLEARED)
     g_unlocks.cleared|=T3_UNLOCK_PROBE_CLEARED;   /* test builds: earlier clears, so the next one reaches a late step */
 #endif
 #if defined(T3_BALL_PROGRAM)
     {
         t3_ball_choice_t played={0};
+        T3TRACE("SAVE BALL READ",0);
         if(t3_ball_save_load(&played,g_save_workspace,sizeof g_save_workspace)==SAT_OK)g_ball_played=played.first_done!=0;
+        T3TRACE("SAVE BALL BACK",0);
     }
 #endif
 #if defined(T3_FORCE_PROGRAM)
     {
         /* Doctor B. beaten in Tekken Force opens his select cell. */
         t3_force_progress_t progress={0};
+        T3TRACE("SAVE FORCE READ",0);
         if(t3_force_save_load(&progress,g_save_workspace,sizeof g_save_workspace)==SAT_OK && progress.doctor &&
            !(g_unlocks.unlocked&(1u<<T3_UNLOCK_DOCTOR))) {
             t3_unlocks_doctor(&g_unlocks);unlocks_store();
@@ -2344,6 +2478,10 @@ int main(void) {
         t3_unlocks_arcade_clear(&g_unlocks,winner,g_costume);
         t3_unlocks_played(&g_unlocks,winner);unlocks_store();
     }
+    T3TRACE("SAVES DONE",g_arg[0]);
+#ifdef T3_TRACE
+    saturn_debug_probe_stop();
+#endif
     unsigned mode=MODE_ARCADE;
     int team_again=0;
 #if defined(T3_RANKING_PROBE)

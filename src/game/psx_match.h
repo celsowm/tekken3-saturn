@@ -124,6 +124,9 @@ typedef struct {
     t3_psx_replay_storage_t* replay_storage;
     t3_motion_sample_cache_t* sample_cache; /* Optional, derived, immutable-bank lifetime. */
     t3_psx_local_pose_cache_t* local_pose_cache; /* Optional raw FK/IK only, same lifetime contract. */
+    /* Optional, with local_pose_cache and two fighters: computes the second
+     * fighter's local pose elsewhere during the per-fighter body pass. */
+    const t3_psx_pose_helper_t* pose_helper;
     t3_psx_world_pose_cache_t* world_pose_cache; /* Optional exact post-blend composition, derived storage. */
     /* Optional original fight camera (enable_rounds=2 and the body only). */
     const t3_psx_fight_camera_config_t* camera;

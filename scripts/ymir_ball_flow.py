@@ -54,7 +54,7 @@ def script(select=3300, ball_type=0, pause_at=0, pause_item=0, right=0):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--build', type=Path, default=ROOT / 'build/saturn')
-    p.add_argument('--disc', type=Path, help='disc to test (default: the build\'s mixed-mode music.cue)')
+    p.add_argument('--disc', type=Path, help='disc to test (default: the build\'s mixed-mode tekken3.cue)')
     p.add_argument('--probe', type=Path, default=ROOT.parent / 'lib-saturn/harness/build-macos/probe')
     p.add_argument('--bios', type=Path, default=ROOT / 'assets/imported/ymir/profile/roms/ipl/saturn_101a_us.bin')
     p.add_argument('--out', type=Path, required=True)
@@ -71,7 +71,7 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     pad = args.out / 'ball.pad'
     pad.write_text(script(args.select, args.ball_type, args.pause_at, args.pause_item, args.right))
-    disc = args.disc or args.build / 'disc/music.cue'
+    disc = args.disc or args.build / 'disc/tekken3.cue'
     command = [str(args.probe), '--iso', str(disc), '--bin', str(args.build / 'tekken3_saturn.app.bin'),
                '--bios', str(args.bios), '--frames', str(args.frames), '--out', str(args.out / 'run.json'), '--pad-script', str(pad)]
     for field in args.shots:

@@ -10,6 +10,7 @@
  * ENDnn.MOV (scripts/pack_ending_movies.py), and hands the same argument to MENU.BIN for the closing screen. */
 #include <stdint.h>
 
+#include "saturn/dma.h"
 #include "saturn/app.h"
 #include "saturn/audio.h"
 #include "saturn/exec.h"
@@ -30,6 +31,7 @@
 #include "arcade_ladder.h"
 #include "boot_arg.h"
 #include "disc.h"
+#include "trace.h"
 
 enum { SCREEN_W = 320, SCREEN_H = 224, FADE_IN_FIELDS = 10, FADE_OUT_FIELDS = 20 };
 
@@ -103,6 +105,12 @@ int main(void) {
     const sat_movie_play_options_t options = {SAT_PAD_START, FADE_IN_FIELDS, FADE_OUT_FIELDS, 0, T3_MOVIE_CPU_COPY, {0, 0}};
 
     SAT_PANIC_IF_ERROR(sat_init(&video));
+#if defined(T3_NO_SCU_DMA)
+    sat_dma_set_enabled(0);   /* TEMPORARY: a console test showed SCU DMA writes landing wrong */
+#endif
+#ifdef T3_TRACE
+    saturn_debug_trace_reset();
+#endif
     SAT_PANIC_IF_ERROR(sat_audio_init());
     SAT_PANIC_IF_ERROR(t3_disc_volume(&volume));
     SAT_PANIC_IF_ERROR(t3_disc_block(&block));
@@ -131,7 +139,9 @@ int main(void) {
         SAT_PANIC_IF_ERROR(sat_exec(volume, "MENU.BIN", arg, BOOT_ARG_BYTES));
         for (;;) {}
     }
-#ifdef T3_HW_DIAGNOSTICS
+#ifdef T3_HW_SOUND_TEST
+    t3_hw_sound_run(volume, block, &g_player, &options);
+#elif defined(T3_HW_DIAGNOSTICS)
     t3_hw_diag_run(volume, block);
 #endif
     /* T3_TEST_SKIP_INTRO (measurement builds): the disc keeps both movies, the cold boot goes to the title. */
@@ -157,8 +167,12 @@ int main(void) {
                                                          &options, &skipped, 0);
         if (movie_status != SAT_OK) break;
 #endif
+#ifdef T3_TRACE
+        if (skipped) saturn_debug_trace("INTRO GOT SKIP", (int32_t)i);
+#endif
         if (skipped) break;
     }
+    T3TRACE("EXEC MENU.BIN", 0);
     const uint8_t title[BOOT_ARG_BYTES] = {PHASE_TITLE, 0, 1};
     SAT_PANIC_IF_ERROR(sat_exec(volume, "MENU.BIN", title, sizeof title));
     for (;;) {}

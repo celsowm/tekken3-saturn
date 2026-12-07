@@ -1,6 +1,7 @@
 #include "branch_input_filter.h"
 
-int t3_branch_input_filter_init(t3_branch_input_filter_t* out,
+/* Load time only: size wins. */
+__attribute__((optimize("Os"))) int t3_branch_input_filter_init(t3_branch_input_filter_t* out,
     const uint8_t* rows,size_t bytes,const t3_command_sequence_t* sequences,
     size_t sequence_count,uint32_t* words,size_t capacity) {
     if(!out)return 0;

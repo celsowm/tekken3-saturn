@@ -49,7 +49,7 @@ def run_pair(args, first, second):
                    cwd=args.build, check=True, stdout=subprocess.DEVNULL)
     subprocess.run(['ninja'], cwd=args.build, check=True, stdout=subprocess.DEVNULL)
     command = ['python3', str(Path(__file__).with_name('saturn_probe.py')),
-               '--build', str(args.build), '--disc', str(args.build / 'disc/music.cue'),
+               '--build', str(args.build), '--disc', str(args.build / 'disc/tekken3.cue'),
                '--libsaturn', str(args.libsaturn), '--bios', str(args.bios), '--nm', args.nm,
                '--out', str(out), '--frames', str(args.frames), '--timeout', str(args.timeout),
                '--screenshot-frame', str(args.frames // 2), '--port2', args.port2, '--sh2-cache', args.sh2_cache]

@@ -48,7 +48,7 @@ def main():
     script += [f'{at + 200} START', f'{at + 206} NONE', f'{at + 260} START', f'{at + 266} NONE']
     pad = args.out / 'flow.pad'
     pad.write_text('\n'.join(script) + '\n')
-    cmd = [str(args.probe), '--iso', str(args.build / 'disc/music.cue'),
+    cmd = [str(args.probe), '--iso', str(args.build / 'disc/tekken3.cue'),
            '--bin', str(args.build / 'tekken3_saturn.app.bin'), '--bios', str(args.bios),
            '--frames', str(args.frames), '--out', str(args.out / 'run.json'),
            '--pad-script', str(pad)]

@@ -45,4 +45,37 @@ int t3_psx_local_pose(const t3_motion_stream_t* stream,unsigned frame,
     t3_psx_local_pose_cache_t* cache,int16_t pose[T3_PSX_POSE_CHANNELS],
     t3_psx_matrix_t out[T3_PSX_ROTATION_SLOTS],
     uint32_t* fk_mask,uint32_t* mask,int16_t* root_xx);
+/* The same result without a cache: what a miss computes, with the caller's
+ * knot cursor (or NULL), which only shortens the walk. Touches nothing else,
+ * so another processor can run it on its own cursor. */
+int t3_psx_local_pose_direct(const t3_motion_stream_t* stream,unsigned frame,
+    const t3_motion_tables_t* spline,
+    const t3_psx_trig_t* fk_trig,const t3_psx_ik_tables_t* ik,
+    t3_motion_cursor_t* cursor,int16_t pose[T3_PSX_POSE_CHANNELS],
+    t3_psx_matrix_t out[T3_PSX_ROTATION_SLOTS],
+    uint32_t* fk_mask,uint32_t* mask,int16_t* root_xx);
+
+/* One fighter's local pose computed by a helper (the other SH-2) while the
+ * simulation places and composes the other fighter. post hands over the job
+ * (the stream is copied: it must not be read later); collect returns 1 with
+ * the result, 0 when the helper did not take the job (the caller computes it
+ * itself), or -1 when the helper failed. The result is the same either way. */
+typedef struct {
+    const t3_motion_stream_t* stream;
+    unsigned frame;
+    const t3_motion_tables_t* spline;
+    const t3_psx_trig_t* trig;
+    const t3_psx_ik_tables_t* ik;
+} t3_psx_pose_job_t;
+typedef struct {
+    int16_t pose[T3_PSX_POSE_CHANNELS];
+    int16_t root_xx;
+    uint32_t fk_mask,mask;
+    t3_psx_matrix_t complete[T3_PSX_ROTATION_SLOTS];
+} t3_psx_pose_result_t;
+typedef struct {
+    void (*post)(void* user,const t3_psx_pose_job_t* job);
+    int (*collect)(void* user,t3_psx_pose_result_t* out);
+    void* user;
+} t3_psx_pose_helper_t;
 #endif

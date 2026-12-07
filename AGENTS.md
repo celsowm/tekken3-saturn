@@ -89,3 +89,17 @@ Addresses are Japan Rev.1. Map them to USA with
 PolyForm Noncommercial: adapt rules into C with attribution in the file and
 `NOTICE.md` (as in `src/game/psx_head.c`). Never copy GDScript verbatim, and
 never commit converted game data from it.
+
+## SAROO SD card
+
+Details and the incident behind these rules: `docs/SAROO_SD.md`.
+
+- The card is **exFAT**, mounted at `/Volumes/Untitled`. Discs go in
+  `SAROO/ISO/<NAME>/{tekken3.cue,tekken3.bin}`; compare with `cmp` after copying.
+- Never leave macOS metadata on it. Create `.metadata_never_index` at the root and
+  remove `.fseventsd` and `.Spotlight-V100`. The SAROO fell to the CD player
+  screen after a copy; the card's file system was clean, and removing the new
+  folder plus this metadata brought it back.
+- `sync`, then `diskutil eject /Volumes/Untitled`, before the user removes it.
+- Check a card with `diskutil verifyVolume disk4s1` (no sudo; `fsck_exfat` needs sudo).
+- If it misbehaves, remove the folder just added, not the older working discs.

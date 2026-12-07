@@ -53,6 +53,10 @@ void t3_stage_particle_multi_end(void);
 sat_result_t t3_stage_particle_multi_face(const sat_model_texture_asset_t* texture,const int16_t x[4],const int16_t y[4]);
 #endif
 #endif
+/* The frame-rate meter, kept by the swap handler. holds[n]: pictures shown n fields (5: five or more; 0: a
+ * swap in the same field). latency: fields from each list's submit to its swap, for lists whose submit field
+ * the program wrote to submit_field[serial & 3] (0 is "not recorded"). */
+extern volatile uint32_t g_t3_swap_holds[6],g_t3_swap_latency_sum,g_t3_swap_latency_count,g_t3_submit_field[4];
 /* Make what one CPU's prepare wrote visible to the other one's cache. */
 sat_result_t t3_stage_vdp2_sync(void);
 #endif

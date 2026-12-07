@@ -36,7 +36,7 @@ def main():
     while True:
         log = args.out / f'from{start}.log'
         with log.open('w') as stream:
-            subprocess.run([str(args.probe), '--iso', str(args.build / 'disc/music.cue'),
+            subprocess.run([str(args.probe), '--iso', str(args.build / 'disc/tekken3.cue'),
                             '--bin', str(args.build / 'tekken3_saturn.app.bin'), '--bios', str(args.bios),
                             '--frames', str(args.frames), '--device-script', str(devices), '--sh2-cache', 'on',
                             '--watch-write', f'{clock + DISCARDED_OFFSET:#x}:4:{start}',

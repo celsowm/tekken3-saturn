@@ -47,3 +47,25 @@ int t3_psx_projected_mesh_build(const t3_psx_projected_part_t* parts, size_t par
     }
     return 1;
 }
+int t3_psx_projected_mesh_build_polled(const t3_psx_projected_part_t* parts, size_t part_count,
+    const t3_psx_camera_matrix_t* view, const t3_psx_joint_t joints[T3_PSX_DRAW_PARTS],
+    uint32_t joint_mask, t3_psx_projected_vertex_t* vertices, size_t vertex_count,
+    void (*between)(void), unsigned every) {
+    if (!parts || !view || !joints || (vertex_count && !vertices)) return 0;
+    t3_psx_vertex_exchange_t exchange = {0};
+    t3_psx_camera_matrix_t matrix;
+    unsigned current = T3_PSX_DRAW_PARTS;
+    size_t last = 0;
+    for (size_t i = 0; i < part_count; ++i) {
+        unsigned part = parts[i].part;
+        if (part >= T3_PSX_DRAW_PARTS || !(joint_mask & (1u << part)) ||
+            (current != T3_PSX_DRAW_PARTS && part < current)) return 0;
+        if (part != current) {
+            if (!t3_psx_camera_joint_matrix(view, &joints[part], &matrix)) return 0;
+            current = part;
+            if (between && every && i - last >= every) { last = i; between(); }
+        }
+        if (!t3_psx_projected_mesh_step(&exchange, &parts[i], &matrix, vertices, vertex_count)) return 0;
+    }
+    return 1;
+}

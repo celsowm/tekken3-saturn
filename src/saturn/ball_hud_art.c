@@ -22,7 +22,8 @@ static uint8_t g_ready;
 
 static unsigned le16(const uint8_t* p) {return (unsigned)p[0]|(unsigned)p[1]<<8;}
 
-sat_result_t t3_ball_hud_art_init(void* scratch,unsigned bytes) {
+/* Load time only: size wins. */
+__attribute__((optimize("Os"))) sat_result_t t3_ball_hud_art_init(void* scratch,unsigned bytes) {
     uint8_t* data=scratch;
     sat_cdfs_volume_t* volume;
     sat_cdfs_file_t file;
