@@ -24,6 +24,10 @@ typedef struct {
     t3_motion_stream_t stream;
     t3_psx_pose_job_t job;
     t3_psx_pose_result_t result;
+    /* The job's placement: written by the Slave before placed=seq. */
+    uint32_t placed;
+    t3_psx_pose_place_t place;
+    t3_psx_matrix_t limbs[8],delta[17];
 } shared_t;
 static shared_t g_shared __attribute__((aligned(16))) T3_HOT_WRAM;
 #define SHARED UNCACHED(volatile shared_t,&g_shared)
@@ -73,6 +77,27 @@ static void post(void* user,const t3_psx_pose_job_t* job) {
     s->posted=seq;
     g_open=1;
 }
+static void copy_out(volatile void* to,const void* from,unsigned bytes) {
+    volatile uint16_t* t=to;const uint16_t* f=from;
+    for(unsigned i=0;i<bytes/2u;++i)t[i]=f[i];
+}
+static void copy_in(void* to,const volatile void* from,unsigned bytes) {
+    uint16_t* t=to;const volatile uint16_t* f=from;
+    for(unsigned i=0;i<bytes/2u;++i)t[i]=f[i];
+}
+/* Slave, after placing the open job's fighter. Once the Master has the
+ * placement it no longer reads the packet, and the Slave writes the next one
+ * only after settling this job. */
+static void place(void* user,const t3_psx_pose_place_t* p,const t3_psx_matrix_t limbs[8],
+                  const t3_psx_matrix_t delta[17]) {
+    (void)user;
+    if(!g_open)return;
+    volatile shared_t* s=SHARED;
+    copy_out(&s->place,p,sizeof(*p));
+    if(p->limbs_valid)copy_out(s->limbs,limbs,sizeof(s->limbs));
+    if(p->rsqrt && p->blend_mode)copy_out(s->delta,delta,sizeof(s->delta));
+    s->placed=g_seq;
+}
 static int collect(void* user,t3_psx_pose_result_t* out) {
     (void)user;
     if(!g_open)return 0;
@@ -82,7 +107,7 @@ static int collect(void* user,t3_psx_pose_result_t* out) {
     default:return 0;
     }
 }
-const t3_psx_pose_helper_t t3_pose_helper={post,collect,0};
+const t3_psx_pose_helper_t t3_pose_helper={post,collect,place,0};
 
 int t3_pose_helper_serve(void) {
     volatile shared_t* s=SHARED;
@@ -105,8 +130,21 @@ int t3_pose_helper_serve(void) {
         for(unsigned i=0;i<sizeof(stream)/4u;++i)to[i]=from[i];
     }
     t3_psx_pose_result_t r;
-    const int ok=t3_psx_local_pose_direct(&stream,job.frame,job.spline,job.trig,job.ik,
+    int ok=t3_psx_local_pose_direct(&stream,job.frame,job.spline,job.trig,job.ik,
         &g_master_cursor,r.pose,r.complete,&r.fk_mask,&r.mask,&r.root_xx);
+    r.placed=0;
+    if(ok && s->placed==seq) {
+        /* The placement came in time: place the pose too. The packet was
+         * written past both caches before placed, and the rsqrt table is
+         * immutable. */
+        t3_psx_pose_place_t p;
+        t3_psx_matrix_t limbs[8],delta[17];
+        copy_in(&p,&s->place,sizeof(p));
+        if(p.limbs_valid)copy_in(limbs,s->limbs,sizeof(limbs));
+        if(p.rsqrt && p.blend_mode)copy_in(delta,s->delta,sizeof(delta));
+        ok=t3_psx_pose_place(&p,limbs,delta,r.pose,job.trig,&r.root,r.complete,&r.mask);
+        r.placed=1;
+    }
     if(ok) {
         const uint32_t* from=(const uint32_t*)&r;
         volatile uint32_t* to=(volatile uint32_t*)&s->result;

@@ -29,4 +29,8 @@ int t3_psx_blend_prepare(t3_psx_blend_t* state,const t3_psx_blend_facts_t* facts
 int16_t t3_psx_blend_root_y(t3_psx_blend_t* state,int16_t scaled_y);
 int t3_psx_blend_locals(t3_psx_blend_t* state,const t3_psx_rsqrt_t* table,
                         t3_psx_matrix_t slots[18]);
+/* blend_locals without the state: slots 1..17 blended by a copy of mode, weight
+ * and delta. It leaves previous alone, so the other SH-2 can run it. */
+int t3_psx_blend_slots(uint8_t mode,int16_t weight,const t3_psx_matrix_t delta[17],
+                       const t3_psx_rsqrt_t* table,t3_psx_matrix_t slots[18]);
 #endif

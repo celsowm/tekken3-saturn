@@ -1,4 +1,6 @@
 #include "psx_local_pose.h"
+#include "psx_blend.h"
+#include "psx_root.h"
 
 static void clear(t3_psx_local_pose_cache_t* c) {
     for(unsigned i=0;i<c->capacity;++i)c->entries[i].stream=NULL,c->entries[i].recent=0;
@@ -115,4 +117,20 @@ int t3_psx_local_pose_direct(const t3_motion_stream_t* s,unsigned frame,
        t3_psx_pose_ik(sampled,ik,fk,f,out,&m)!=1)return 0;
     __builtin_memcpy(pose,sampled,sizeof(sampled));
     *fk_mask=f;*mask=m;*root_xx=fk[0].m[0][0];return 1;
+}
+
+/* The limbs a short or singular solve leaves to the previous frame. */
+const uint8_t t3_psx_limb_slots[8]={4,5,8,9,12,13,15,16};
+/* Once a tick: small beats fast here, Work RAM High is full. */
+__attribute__((optimize("Os"))) int t3_psx_pose_place(const t3_psx_pose_place_t* p,const t3_psx_matrix_t limbs[8],
+    const t3_psx_matrix_t delta[17],const int16_t pose[T3_PSX_POSE_CHANNELS],
+    const t3_psx_trig_t* trig,t3_psx_joint_t* root,
+    t3_psx_matrix_t complete[T3_PSX_ROTATION_SLOTS],uint32_t* mask) {
+    if(!t3_psx_pose_world_root(pose,p->scale_percent,p->anchor,p->facing,p->heading,trig,root))return 0;
+    root->origin=p->origin;
+    for(unsigned k=0;k<8u;++k)if(!(*mask&(1u<<t3_psx_limb_slots[k]))) {
+        if(!p->limbs_valid)return 0;
+        complete[t3_psx_limb_slots[k]]=limbs[k];*mask|=1u<<t3_psx_limb_slots[k];
+    }
+    return !p->rsqrt || t3_psx_blend_slots(p->blend_mode,p->blend_weight,delta,p->rsqrt,complete);
 }

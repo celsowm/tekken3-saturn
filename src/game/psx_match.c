@@ -468,7 +468,8 @@ static int16_t force_screen_of(const t3_psx_match_t* match,const int32_t p[3]) {
 }
 #endif
 #if defined(T3_POSE_HELPER_VERIFY)
-volatile uint32_t g_t3_pose_verify[3]; /* helped poses equal / different / unmasked slots differ */
+/* helped poses equal / different / unmasked slots differ / placed by the helper too */
+volatile uint32_t g_t3_pose_verify[4];
 static int differ(const void* a,const void* b,unsigned n) {
     const uint8_t *x=a,*y=b;
     while(n--)if(*x++!=*y++)return 1;
@@ -499,6 +500,28 @@ static int post_pose(t3_psx_match_t* match,unsigned index) {
     return 1;
 }
 #endif
+/* Ball has no pose helper, and no Work RAM High to spare. */
+#if T3_PSX_FIGHTERS==2 && !defined(T3_PSX_BALL)
+#define T3_POSE_PLACE 1
+/* Compose's placement inputs, read once place has run. */
+static t3_psx_pose_place_t place_of(const t3_psx_match_t* match,unsigned index) {
+    const t3_psx_fighter_t* f=&match->fighter[index];
+    const t3_psx_match_config_t* c=match->config;
+    return (t3_psx_pose_place_t){.rsqrt=c->rsqrt.data?&c->rsqrt:NULL,
+        .anchor=f->ground.anchor,.origin=f->ground.root,
+        .facing=f->ground.facing,.heading=f->ground.heading,
+        .scale_percent=(uint16_t)actor_scale(match,index),
+        .blend_weight=f->blend.weight,.limbs_valid=f->limbs_valid,.blend_mode=f->blend.mode};
+}
+/* After place(index): hand the posted fighter's placement to the helper. */
+static void post_place(t3_psx_match_t* match,unsigned index) {
+    const t3_psx_fighter_t* f=&match->fighter[index];
+    const t3_psx_pose_helper_t* h=match->config->pose_helper;
+    if(!h->place)return;
+    const t3_psx_pose_place_t p=place_of(match,index);
+    h->place(h->user,&p,f->limbs,f->blend.delta);
+}
+#endif
 static int T3_SIM_IMPL(compose)(t3_psx_match_t* match,unsigned index) {
     t3_psx_fighter_t* f=&match->fighter[index];
     const t3_psx_match_config_t* c=match->config;
@@ -517,7 +540,7 @@ static int T3_SIM_IMPL(compose)(t3_psx_match_t* match,unsigned index) {
     /* FK/IK consumes the pose stream's own root channels. World placement
      * separately uses root_move, which can differ during transition4/5. */
     f->pose_frames=stream->frames;
-    int helped=0;
+    int helped=0,placed=0;
     if(posted) {
         T3_SIM_START(local,T3_SIM_LOCAL_POSE);
         t3_psx_pose_result_t r;
@@ -526,6 +549,9 @@ static int T3_SIM_IMPL(compose)(t3_psx_match_t* match,unsigned index) {
             __builtin_memcpy(f->pose,r.pose,sizeof(r.pose));
             __builtin_memcpy(complete,r.complete,sizeof(r.complete));
             fk=r.fk_mask;mask=r.mask;root_xx=r.root_xx;
+#if defined(T3_POSE_PLACE)
+            if(r.placed){placed=1;root=r.root;}
+#endif
         }
         T3_SIM_END(local);
         if(helped<0)return 0;
@@ -538,7 +564,16 @@ static int T3_SIM_IMPL(compose)(t3_psx_match_t* match,unsigned index) {
                                            f->vm.move.animation_offset,&fresh)==1 && fresh==stream &&
                 t3_psx_local_pose_direct(fresh,frame,&c->spline,&c->ground_tables.trig,&c->ik,NULL,
                                          p,o,&ff,&mm,&x) &&
-                !differ(p,f->pose,sizeof(p)) && ff==fk && mm==mask && x==root_xx;
+                !differ(p,f->pose,sizeof(p)) && ff==fk && x==root_xx;
+            if(same && placed) {
+                /* The Slave's own placement of the same pose, against the helper's. */
+                const t3_psx_pose_place_t pl=place_of(match,index);
+                t3_psx_joint_t j;
+                same=t3_psx_pose_place(&pl,f->limbs,f->blend.delta,p,&c->ground_tables.trig,&j,o,&mm) &&
+                     !differ(&j,&root,sizeof(j));
+                ++g_t3_pose_verify[3];
+            }
+            same=same && mm==mask;
             int unmasked=0;
             for(unsigned k=0;same && k<T3_PSX_ROTATION_SLOTS;++k)
                 if(differ(&o[k],&complete[k],sizeof(o[k]))) {
@@ -577,6 +612,23 @@ static int T3_SIM_IMPL(compose)(t3_psx_match_t* match,unsigned index) {
            t3_psx_pose_ik(f->pose,&c->ik,slots,fk,complete,&mask)!=1)return 0;
         root_xx=slots[0].m[0][0];
     }
+#if defined(T3_POSE_PLACE)
+    if(!placed) {
+        /* World root, held limbs and blend (WROOT now includes BLEND). */
+        T3_SIM_START(world_root,T3_SIM_WORLD_ROOT);
+        const t3_psx_pose_place_t pl=place_of(match,index);
+        const int rooted=t3_psx_pose_place(&pl,f->limbs,f->blend.delta,f->pose,&c->ground_tables.trig,
+                                           &root,complete,&mask);
+        T3_SIM_END(world_root);
+        if(!rooted)return 0;
+    }
+    /* A short or singular limb keeps the previous frame's slot; the blend
+     * starts from these slots, before head tracking. */
+    if(c->rsqrt.data)for(unsigned k=1;k<18u;++k)f->blend.previous[k-1]=complete[k];
+    for(unsigned k=0;k<8u;++k)f->limbs[k]=complete[t3_psx_limb_slots[k]];
+    f->limbs_valid=1;
+#else
+    (void)placed;
     T3_SIM_START(world_root,T3_SIM_WORLD_ROOT);
     const int rooted=t3_psx_pose_world_root(f->pose,actor_scale(match,index),f->ground.anchor,f->ground.facing,
                                f->ground.heading,&c->ground_tables.trig,&root);
@@ -594,6 +646,7 @@ static int T3_SIM_IMPL(compose)(t3_psx_match_t* match,unsigned index) {
         for(unsigned k=0;k<8u;++k)f->limbs[k]=complete[limb[k]];
         f->limbs_valid=1;
     }
+#endif
     if(c->enable_rounds==2 && match->flow.camera!=2)f->head.active=0;
     else if(f->parts_mask) {
         t3_psx_body_tables_t tables={c->ground_tables,c->body_tables,384u};
@@ -1341,6 +1394,25 @@ static int advance_core(t3_psx_match_t* n,t3_input_t p0,t3_input_t p1,t3_psx_rep
        (c->enable_rounds!=2 || n->fighter[1].body.active) &&
        n->fighter[1].vm.clock.root_frame>=1 && n->fighter[1].vm.clock.pose_frame>=1 &&
        !post_pose(n,1u))return 0;
+#endif
+#if defined(T3_POSE_PLACE)
+    if(g_posted_pose.match==n) {
+        /* Both placed first, so the helper also gets fighter 1's placement
+         * while this processor composes fighter 0. Neither place reads what
+         * the other fighter's compose writes. */
+        for(unsigned i=0;i<T3_PSX_FIGHTERS;++i) {
+            T3_MATCH_PHASE(150+i);
+            n->fighter[i].body.previous_root=n->fighter[i].ground.root;
+            n->fighter[i].body.placed=n->fighter[i].ground.root;
+            if((c->enable_rounds!=2 || n->fighter[i].body.active) && !place(n,&n->fighter[i]))return 0;
+        }
+        post_place(n,1u);
+        for(unsigned i=0;i<T3_PSX_FIGHTERS;++i) {
+            if(c->enable_rounds==2 && !n->fighter[i].body.active)continue;
+            if(!compose(n,i))return 0;
+            if(record)replay_store(&n->fighter[i],&record[i]);
+        }
+    } else
 #endif
     for(unsigned i=0;i<T3_PSX_FIGHTERS;++i) {
         T3_MATCH_PHASE(150+i);

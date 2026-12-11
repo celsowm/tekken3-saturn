@@ -1,6 +1,7 @@
 #ifndef T3_PSX_LOCAL_POSE_H
 #define T3_PSX_LOCAL_POSE_H
 #include "psx_ik.h"
+#include "psx_blend_math.h"
 
 /* Field order packs the small key bytes into the padding after slots. */
 typedef struct {
@@ -67,15 +68,39 @@ typedef struct {
     const t3_psx_trig_t* trig;
     const t3_psx_ik_tables_t* ik;
 } t3_psx_pose_job_t;
+/* The fighter's placement once the simulation has placed it (compose's world
+ * root, limbs and blend inputs). With it the helper also places the pose. */
+typedef struct {
+    const t3_psx_rsqrt_t* rsqrt; /* NULL: no blend */
+    t3_vec3i_t anchor,origin;
+    uint16_t facing,heading,scale_percent;
+    int16_t blend_weight;
+    uint8_t limbs_valid,blend_mode;
+} t3_psx_pose_place_t;
 typedef struct {
     int16_t pose[T3_PSX_POSE_CHANNELS];
     int16_t root_xx;
     uint32_t fk_mask,mask;
+    uint32_t placed; /* root is set and complete holds the limbs and the blend */
+    t3_psx_joint_t root;
     t3_psx_matrix_t complete[T3_PSX_ROTATION_SLOTS];
 } t3_psx_pose_result_t;
+/* place hands over the placement of the posted job's fighter, before collect.
+ * The helper uses it only when it gets it in time; placed says so. */
 typedef struct {
     void (*post)(void* user,const t3_psx_pose_job_t* job);
     int (*collect)(void* user,t3_psx_pose_result_t* out);
+    void (*place)(void* user,const t3_psx_pose_place_t* place,const t3_psx_matrix_t limbs[8],
+                  const t3_psx_matrix_t delta[17]);
     void* user;
 } t3_psx_pose_helper_t;
+/* Compose's step after the local pose: the world root, the previous frame's
+ * limb for each short or singular one (limbs), then the blend (when rsqrt, by
+ * delta). Returns 1, or 0 when it fails. The caller keeps limbs and the
+ * blend's previous slots. */
+int t3_psx_pose_place(const t3_psx_pose_place_t* place,const t3_psx_matrix_t limbs[8],
+    const t3_psx_matrix_t delta[17],const int16_t pose[T3_PSX_POSE_CHANNELS],
+    const t3_psx_trig_t* trig,t3_psx_joint_t* root,
+    t3_psx_matrix_t complete[T3_PSX_ROTATION_SLOTS],uint32_t* mask);
+extern const uint8_t t3_psx_limb_slots[8];
 #endif
