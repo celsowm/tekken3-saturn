@@ -121,16 +121,6 @@ int16_t t3_psx_blend_root_y(t3_psx_blend_t* s,int16_t y) {
     }
     s->previous_root[1]=y;return y;
 }
-int t3_psx_blend_slots(uint8_t mode,int16_t weight,const t3_psx_matrix_t delta[17],
-                       const t3_psx_rsqrt_t* table,t3_psx_matrix_t slots[18]) {
-    if(!slots || mode>3)return 0;
-    if(mode)for(unsigned i=1;i<18;++i)
-        if(!t3_psx_matrix_add_scaled(&delta[i-1],&slots[i],weight,&slots[i]) ||
-           !t3_psx_matrix_orthonormalize(&slots[i],table,&slots[i]))return 0;
-    return 1;
-}
-/* The same slots as t3_psx_blend_slots; kept whole so Ball, which never calls
- * that, does not carry it. */
 int T3_SIM_IMPL(t3_psx_blend_locals)(t3_psx_blend_t* s,const t3_psx_rsqrt_t* table,t3_psx_matrix_t slots[18]) {
     if(!s || !slots || s->mode>3)return 0;
     for(unsigned i=1;i<18;++i) {
