@@ -42,6 +42,7 @@ def main():
     p.add_argument('--fields', type=int, required=True, help='fields traced (--trace-frames)')
     p.add_argument('--top', type=int, default=20)
     p.add_argument('--lines', type=Path, help='PREFIX.lines.csv: also rank data objects (Low hot, High cold)')
+    p.add_argument('--code', action='store_true', help='also rank functions by instruction line fills')
     args = p.parse_args()
     starts, names = functions(args.elf)
 
@@ -82,8 +83,28 @@ def main():
             print(f'   {cost(c) / args.fields / 1e6:8.3f} {g("LOW", "miss"):9.0f} {g("LOW", "through"):9.0f} '
                   f'{g("LOW", "write"):8.0f} {g("HIGH", "miss"):8.0f}  {fn[:90]}')
         print()
+    if args.code:
+        code_report(args, per_fn, starts, names)
     if args.lines:
         data_report(args)
+
+
+def code_report(args, per_fn, starts, names):
+    """Instruction line fills per function: what to group so the hot code stops evicting itself."""
+    sizes = {names[i]: starts[i + 1] - starts[i] for i in range(len(starts) - 1)}
+    for cpu in ('master', 'slave'):
+        fills = {fn: sum(n for (r, k, fetch), n in c.items() if fetch and k == 'miss') for fn, c in per_fn[cpu].items()}
+        hits = {fn: sum(n for (r, k, fetch), n in c.items() if fetch and k == 'hit') for fn, c in per_fn[cpu].items()}
+        total = sum(fills.values())
+        print(f'== {cpu.upper()} code line fills: {total / args.fields:.0f} per field')
+        print(f'   {"fills/fld":>9} {"share":>6} {"cum":>6} {"hit%":>6} {"bytes":>6}  function')
+        cum = 0
+        for fn, n in sorted(fills.items(), key=lambda kv: -kv[1])[:args.top]:
+            cum += n
+            rate = 100 * hits[fn] / max(1, hits[fn] + n)
+            print(f'   {n / args.fields:9.0f} {100 * n / total:5.1f}% {100 * cum / total:5.1f}% {rate:5.1f}% '
+                  f'{sizes.get(fn, 0):6}  {fn[:80]}')
+        print()
 
 
 def data_report(args):
