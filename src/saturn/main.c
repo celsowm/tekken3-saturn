@@ -37,6 +37,13 @@ enum { T3_BENCH_PROBE_PAGES=0 };
 #define t3_bench_probe_finish() SAT_OK
 #define t3_bench_probe_draw(hud,page) SAT_OK
 #endif
+#include "bench_kernels.h"
+#if defined(T3_BENCH_KERNELS)
+enum { T3_BENCH_KERNEL_PAGES=1 };
+#else
+enum { T3_BENCH_KERNEL_PAGES=0 };
+#define t3_bench_kernels_gate(on) ((void)0)
+#endif
 #include "tick_clock.h"
 #if defined(T3_CAPTURE_INPUT_TAPE) || defined(T3_REPLAY_INPUT_TAPE)
 #include "input_tape.h"
@@ -2406,6 +2413,7 @@ static void bench_update(void) {
         g_bench_drop=g_tick_clock.discarded_fields;
         g_bench_images=0;
         SAT_PANIC_IF_ERROR(t3_bench_probe_start());   /* the samplers run through the window */
+        t3_bench_kernels_gate(1);
         return;
     }
     if(g_bench_state!=1u)return;
@@ -2419,17 +2427,35 @@ static void bench_update(void) {
     g_bench_ticks=g_game.total_ticks-g_bench_tick;
     g_bench_drops=g_tick_clock.discarded_fields-g_bench_drop;
     g_bench_hz=sat_video_refresh_hz();
+    t3_bench_kernels_gate(0);
     SAT_PANIC_IF_ERROR(t3_bench_probe_finish());   /* samplers off, then the memory costs */
     g_bench_state=2u;
     g_show_profiler=1u;   /* the page: draw_profiler */
 }
 
 static void draw_bench(void) {
-    enum { X=40,Y=28,ROW=14,PAGES=1+T3_BENCH_PROBE_PAGES };
+    enum { X=40,Y=28,ROW=14,PAGES=1+T3_BENCH_PROBE_PAGES+T3_BENCH_KERNEL_PAGES };
     /* The summary, then the probes' pages, 8 s each, in turn. */
     const unsigned page=(sat_field_count()/BENCH_PAGE_FIELDS)%PAGES;
     SAT_PANIC_IF_ERROR(sat_hud_value(&g_hud,"PAGINA ",page+1u,200,212));
     SAT_PANIC_IF_ERROR(sat_hud_value(&g_hud,"DE ",PAGES,272,212));
+#if defined(T3_BENCH_KERNELS)
+    if(page==1u+T3_BENCH_PROBE_PAGES) {
+        /* Slave FRT ticks per call, x10: the same units in Ymir, so the two compare directly. */
+        static const char* const label[T3_KERNELS][T3_KERNEL_WAYS]={
+            {"POSE NAT ","POSE WARM ","POSE COLD "},{"COMP NAT ","COMP WARM ","COMP COLD "}};
+        uint32_t sum[T3_KERNELS][T3_KERNEL_WAYS],n;
+        t3_bench_kernels_totals(sum,&n);
+        SAT_PANIC_IF_ERROR(sat_hud_text(&g_hud,"KERNELS FRT x10",X,Y));
+        unsigned row=2u;
+        for(unsigned k=0;k<T3_KERNELS;++k)
+            for(unsigned w=0;w<T3_KERNEL_WAYS;++w,++row)
+                SAT_PANIC_IF_ERROR(sat_hud_value(&g_hud,label[k][w],n?(sum[k][w]*10u+n/2u)/n:0u,X,Y+ROW*(int)row));
+        SAT_PANIC_IF_ERROR(sat_hud_value(&g_hud,"N ",n,X,Y+ROW*(int)(row+1u)));
+        SAT_PANIC_IF_ERROR(sat_hud_value(&g_hud,"FRT HZ ",sat_time_frequency_hz(),X,Y+ROW*(int)(row+2u)));
+        return;
+    }
+#endif
     if(page) {
         SAT_PANIC_IF_ERROR(t3_bench_probe_draw(&g_hud,page-1u));
         return;
@@ -2446,7 +2472,7 @@ static void draw_bench(void) {
     SAT_PANIC_IF_ERROR(sat_hud_text(&g_hud,T3_VERSION,X+176,Y));
     for(unsigned i=0;i<sizeof rows/sizeof rows[0];++i)
         SAT_PANIC_IF_ERROR(sat_hud_value(&g_hud,rows[i].label,rows[i].value,X,Y+ROW*(int)(i+2u)));
-    SAT_PANIC_IF_ERROR(sat_hud_text(&g_hud,PAGES>1?"FOTOGRAFE AS 4 PAGINAS":"FOTOGRAFE ESTA PAGINA",X,Y+ROW*12+4));
+    SAT_PANIC_IF_ERROR(sat_hud_text(&g_hud,PAGES>1?"FOTOGRAFE TODAS AS PAGINAS":"FOTOGRAFE ESTA PAGINA",X,Y+ROW*12+4));
 }
 #endif
 

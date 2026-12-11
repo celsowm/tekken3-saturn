@@ -6,6 +6,7 @@
  * failure; no prototype physics/health policy is called or copied.
  * See NOTICE.md and third_party/Tekken3Remake/LICENSE.md. */
 #include "sim_profile.h"
+#include "bench_kernels.h"
 #include "psx_match.h"
 #include "sh2_divide.h"
 #include "move_index.h"
@@ -548,6 +549,20 @@ static int T3_SIM_IMPL(compose)(t3_psx_match_t* match,unsigned index) {
         }
 #endif
     }
+#if defined(T3_BENCH_KERNELS)
+    const int kernel_sample=!helped && index==0u && t3_bench_kernels_sample();
+    if(kernel_sample) {
+        /* The same pose three ways (bench_kernels.h), into the outputs the game's own call then
+         * writes again with the same values: High WRAM has no room for scratch copies. */
+        for(unsigned way=0;way<T3_KERNEL_WAYS;++way) {
+            if(way==T3_KERNEL_COLD)t3_bench_kernels_purge();
+            const uint16_t t0=t3_bench_kernels_now();
+            (void)t3_psx_local_pose_direct(stream,frame,&c->spline,&c->ground_tables.trig,&c->ik,NULL,
+                                           f->pose,complete,&fk,&mask,&root_xx);
+            t3_bench_kernels_add(T3_KERNEL_POSE,way,(uint16_t)(t3_bench_kernels_now()-t0));
+        }
+    }
+#endif
     if(helped) {
         /* the helper's result */
     } else if(c->local_pose_cache) {
@@ -594,6 +609,17 @@ static int T3_SIM_IMPL(compose)(t3_psx_match_t* match,unsigned index) {
         if(!ogre_sway(match,f,parts,complete,ogre_parts))return 0;
         parts=ogre_parts;
     }
+#if defined(T3_BENCH_KERNELS)
+    if(kernel_sample) {
+        /* Into the fighter's own joints, which the game's compose then writes again. */
+        for(unsigned way=0;way<T3_KERNEL_WAYS;++way) {
+            if(way==T3_KERNEL_COLD)t3_bench_kernels_purge();
+            const uint16_t t0=t3_bench_kernels_now();
+            (void)t3_psx_compose_parts(parts,complete,mask,&root,f->world,&f->parts_mask);
+            t3_bench_kernels_add(T3_KERNEL_COMPOSE,way,(uint16_t)(t3_bench_kernels_now()-t0));
+        }
+    }
+#endif
     const int composed=c->world_pose_cache?
         t3_psx_compose_cached(parts,complete,mask,&root,c->world_pose_cache,f->world,&f->parts_mask):
         t3_psx_compose_parts(parts,complete,mask,&root,f->world,&f->parts_mask);

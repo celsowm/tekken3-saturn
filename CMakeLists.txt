@@ -984,6 +984,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
             target_sources(tekken3_saturn PRIVATE src/saturn/bench_probe.c)
             set_source_files_properties(src/saturn/bench_probe.c PROPERTIES COMPILE_OPTIONS "-Os")   # cold code, High WRAM is short
         endif()
+        # The bench's kernel page (src/game/bench_kernels.h): two tick kernels timed natural, warm and cold
+        # on the Slave, to tell cache misses from instruction cost (docs/PERF_PLAN_2026-12-11.md).
+        option(T3_BENCH_KERNELS "Bench disc: add the cold/warm kernel timing page" OFF)
+        if(T3_BENCH_KERNELS AND NOT T3_BENCH STREQUAL "")
+            target_compile_definitions(tekken3_saturn PRIVATE T3_BENCH_KERNELS=1)
+            target_compile_definitions(tekken3_fight PRIVATE T3_BENCH_KERNELS=1)
+            target_sources(tekken3_saturn PRIVATE src/saturn/bench_kernels.c)
+        endif()
         set(T3_DEFERRED_TICKS "" CACHE STRING "Test: ticks run during render (empty: 4)")
         if(NOT T3_DEFERRED_TICKS STREQUAL "")
             target_compile_definitions(tekken3_saturn PRIVATE T3_DEFERRED_TICKS=${T3_DEFERRED_TICKS})
@@ -2516,7 +2524,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         # Ball's Work RAM High has no room for the simulation profile's instrumentation.
         get_target_property(_t3_ball_lib_defs tekken3_fight_ball COMPILE_DEFINITIONS)
         if(_t3_ball_lib_defs)
-            list(FILTER _t3_ball_lib_defs EXCLUDE REGEX "^T3_(SIM_PROFILE|POSE_HELPER_VERIFY)")
+            list(FILTER _t3_ball_lib_defs EXCLUDE REGEX "^T3_(SIM_PROFILE|POSE_HELPER_VERIFY|BENCH_KERNELS)")
             set_property(TARGET tekken3_fight_ball PROPERTY COMPILE_DEFINITIONS ${_t3_ball_lib_defs})
         endif()
         get_target_property(_t3_ball_sources tekken3_saturn SOURCES)
@@ -2524,7 +2532,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         # A replayed input fixture drives the versus program only; it would cost BALL.BIN High WRAM.
         list(FILTER _t3_ball_sources EXCLUDE REGEX "t3_private_input_tape\\.h$")
         # The frame timeline measures the versus fight only.
-        list(FILTER _t3_ball_sources EXCLUDE REGEX "frame_timeline\\.c$")
+        list(FILTER _t3_ball_sources EXCLUDE REGEX "frame_timeline\\.c$|bench_kernels\\.c$")
         # The ball's own sounds (raw codes, key bank 3) join the versus sounds in BSFX.BIN (74 KB more of Sound RAM, Ball only:
         # the versus SFX.BIN stays as it is)
         set(_t3_ball_sfx_gen "")
@@ -2556,7 +2564,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         list(REMOVE_ITEM _t3_ball_defs T3_POSE_HELPER=1)
         # Nor for the Master's whole-actor path (36 bytes over with it).
         list(REMOVE_ITEM _t3_ball_defs T3_MASTER_WHOLE_ACTOR=1 T3_HIGH_WORK_BUFFERS=1)
-        list(FILTER _t3_ball_defs EXCLUDE REGEX "^T3_BENCH(_PROBE)?=")   # the bench measures the attract fight only
+        list(FILTER _t3_ball_defs EXCLUDE REGEX "^T3_BENCH(_PROBE|_KERNELS)?=")   # the bench measures the attract fight only
         set_property(TARGET tekken3_ball PROPERTY COMPILE_DEFINITIONS ${_t3_ball_defs})
         get_target_property(_t3_ball_link tekken3_ball LINK_OPTIONS)
         if(_t3_ball_link)
