@@ -82,6 +82,16 @@ int t3_psx_pose_fk(const int16_t pose[T3_PSX_POSE_CHANNELS],
                    t3_psx_matrix_t slots[T3_PSX_ROTATION_SLOTS],
                    uint32_t* valid_slots);
 
+#if defined(T3_SH2_KERNEL_VERIFY)
+/* Every call of an assembly kernel also runs the C definition and counts
+ * results that differ (psx_pose.c); a probe reads the counters. */
+enum {
+    T3_SH2_VERIFY_MUL_CALLS,T3_SH2_VERIFY_MUL_DIFFS,
+    T3_SH2_VERIFY_COMPOSE_CALLS,T3_SH2_VERIFY_COMPOSE_DIFFS,
+    T3_SH2_VERIFY_COUNTERS
+};
+extern volatile uint32_t t3_sh2_kernel_verify[T3_SH2_VERIFY_COUNTERS];
+#endif
 /* Q12 matrix multiplication, saturating signed 16-bit like the PS1 GTE
  * MVMVA sf=1 lm=0. Can be used for FK joint chains. */
 int t3_psx_mul_rot(const t3_psx_matrix_t* a, const t3_psx_matrix_t* b,

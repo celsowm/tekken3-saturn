@@ -158,6 +158,9 @@ _Static_assert(T3_CLIP_COUNT==1,"Slave simulation currently requires the origina
 #include "stage_vdp2.h"
 #if defined(T3_VS_SCREEN)
 #include "vs_screen.h"
+#if defined(T3_SH2_KERNEL_VERIFY)
+#include "kernel_verify.h"
+#endif
 #endif
 #endif
 #if defined(T3_CPU_DIAGNOSTICS) || defined(T3_FIGHTER_PACKS)
@@ -2997,6 +3000,9 @@ int main(void) {
 #if defined(T3_VDP2_FLOOR)
     SAT_PANIC_IF_ERROR(t3_stage_vdp2_init());
 #endif
+#endif
+#if defined(T3_SH2_KERNEL_VERIFY)
+    t3_kernel_verify_fuzz();
 #endif
     loading_frame(BOOT_READY, "READY");
     /* A failed start is shown by the report: the fight runs without music. */

@@ -151,6 +151,18 @@ function(t3_add_private_camera target)
 endfunction()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
+    # The pose kernels in SH-2 assembly (docs/PERF_PLAN_2026-12-11.md, step 3); the C in
+    # psx_pose.c stays the definition. The verify build runs both on every call and counts
+    # differences in t3_sh2_kernel_verify, and fuzzes them once at boot (kernel_verify.c).
+    enable_language(ASM)
+    target_sources(tekken3_fight PRIVATE src/game/psx_pose_sh2.s)
+    target_sources(tekken3_fight_force PRIVATE src/game/psx_pose_sh2.s)
+    option(T3_SH2_KERNEL_VERIFY "Diagnostic: run the C beside each SH-2 pose kernel and count differences" OFF)
+    if(T3_SH2_KERNEL_VERIFY)
+        target_compile_definitions(tekken3_fight PUBLIC T3_SH2_KERNEL_VERIFY=1)
+        target_compile_definitions(tekken3_fight_force PUBLIC T3_SH2_KERNEL_VERIFY=1)
+        set(T3_KERNEL_VERIFY_SOURCES src/saturn/kernel_verify.c)
+    endif()
     # These new blend routines otherwise exceed High WRAM's stack boundary.
     # Restrict size optimization to this small component; retain the measured
     # O3 pose/skinning/owned-match path. Runtime cadence is checked separately.
@@ -359,7 +371,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
             VERBATIM COMMENT "Generate original low-poly 24-joint SKA1 fighter"
         )
     endif()
-    add_executable(tekken3_saturn src/saturn/main.c
+    add_executable(tekken3_saturn src/saturn/main.c ${T3_KERNEL_VERIFY_SOURCES}
         src/saturn/characters.c src/saturn/move_probe.c src/saturn/psx_skin_bridge.c src/saturn/perf.c src/saturn/sim_profile.c
         src/saturn/disc.c src/saturn/cold_data.c src/saturn/combat_events.c
         "${_t3_gen}/t3_generated_character.c")

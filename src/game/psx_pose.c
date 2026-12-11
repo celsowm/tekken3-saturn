@@ -85,6 +85,37 @@ const uint32_t t3_psx_bits[32]={T3_BITS4(0),T3_BITS4(4),T3_BITS4(8),T3_BITS4(12)
     T3_BITS4(16),T3_BITS4(20),T3_BITS4(24),T3_BITS4(28)};
 #undef T3_BITS4
 
+#if defined(__sh__)
+/* psx_pose_sh2.s: the same product (out is neither a nor b) and the parts
+ * loop of compose for a table whose topology was checked. */
+void t3_psx_mul_rot_sh2(const t3_psx_matrix_t* a,const t3_psx_matrix_t* b,
+                        t3_psx_matrix_t* out);
+int32_t t3_psx_compose_parts_sh2(const t3_psx_part_t parts[T3_PSX_DRAW_PARTS],
+    const t3_psx_matrix_t slots[T3_PSX_ROTATION_SLOTS],uint32_t valid_slots,
+    const t3_psx_joint_t* root,t3_psx_joint_t result[T3_PSX_DRAW_PARTS]);
+#endif
+#if defined(T3_SH2_KERNEL_VERIFY)
+volatile uint32_t t3_sh2_kernel_verify[T3_SH2_VERIFY_COUNTERS];
+/* The runtime has no memcmp. */
+static int bytes_differ(const void* a,const void* b,size_t n) {
+    const uint8_t* x=a;const uint8_t* y=b;
+    while(n--)if(*x++!=*y++)return 1;
+    return 0;
+}
+#endif
+/* On the SH-2 the C definitions below only serve the verify build, which
+ * has no room for them at -O3. */
+#if defined(__sh__) && defined(T3_SH2_KERNEL_VERIFY)
+#define T3_REFERENCE __attribute__((optimize("Os"),noinline))
+#else
+#define T3_REFERENCE
+#endif
+/* Where the C loop of compose is built: the host, a build without the
+ * topology fast path, and the verify build's reference. */
+#if !defined(__sh__) || !defined(T3_POSE_TOPOLOGY_FAST) || defined(T3_SH2_KERNEL_VERIFY)
+#define T3_COMPOSE_C 1
+#endif
+#if !defined(__sh__) || defined(T3_COMPOSE_C)
 static int small_entries(const t3_psx_matrix_t* m) {
     const int16_t* v=&m->m[0][0];
     uint32_t outside=0u;
@@ -92,47 +123,17 @@ static int small_entries(const t3_psx_matrix_t* m) {
     for(unsigned k=0;k<9u;++k)outside|=(uint32_t)(v[k]+16384)&~32767u;
     return outside==0u;
 }
-#if defined(__sh__)
-/* sat16(floor((a . b) / 4096)) for halfword triples: MAC.W keeps the exact
- * 64-bit sum (S is clear), which the two C paths below also compute. */
-static inline int16_t dot3_12(const int16_t* a,const int16_t* b) {
-    int32_t hi,lo;
-    __asm__("clrmac\n\tmac.w @%0+,@%1+\n\tmac.w @%0+,@%1+\n\tmac.w @%0+,@%1+\n\t"
-            "sts mach,%2\n\tsts macl,%3"
-            :"+r"(a),"+r"(b),"=r"(hi),"=r"(lo)
-            :"m"(*(const int16_t(*)[3])a),"m"(*(const int16_t(*)[3])b)
-            :"mach","macl");
-    if(hi!=lo>>31)return hi<0?-32768:32767;
-    return sat16(t3_psx_floor12(lo));
-}
-#endif
-int t3_psx_mul_rot(const t3_psx_matrix_t* a,const t3_psx_matrix_t* b,
-                   t3_psx_matrix_t* out) {
+/* The definition: r is neither a nor b. */
+static T3_REFERENCE void mul_rot_c(const t3_psx_matrix_t* a,const t3_psx_matrix_t* b,
+                      t3_psx_matrix_t* r) {
     unsigned i,j;
-    if(!a || !b || !out)return 0;
-#if defined(__sh__)
-    {
-        const int16_t bt[3][3]={{b->m[0][0],b->m[1][0],b->m[2][0]},
-            {b->m[0][1],b->m[1][1],b->m[2][1]},{b->m[0][2],b->m[1][2],b->m[2][2]}};
-        /* b is already copied; only a left operand that is also the result
-         * needs a temporary. */
-        t3_psx_matrix_t temporary;
-        t3_psx_matrix_t* const r=out==a?&temporary:out;
-        for(i=0;i<3u;++i)
-            for(j=0;j<3u;++j)r->m[i][j]=dot3_12(a->m[i],bt[j]);
-        if(r!=out)t3_psx_matrix_copy(out,r);
-        return 1;
-    }
-#else
-    t3_psx_matrix_t r={0};
     if(small_entries(a) && small_entries(b)) {
         /* |entry| <= 16384: three products sum within 32 bits. */
         for(j=0;j<3u;++j)
             for(i=0;i<3u;++i)
-                r.m[i][j]=sat16(t3_psx_floor12(a->m[i][0]*b->m[0][j]+
+                r->m[i][j]=sat16(t3_psx_floor12(a->m[i][0]*b->m[0][j]+
                     a->m[i][1]*b->m[1][j]+a->m[i][2]*b->m[2][j]));
-        t3_psx_matrix_copy(out,&r);
-        return 1;
+        return;
     }
     /* Each 16x16 product fits 32 bits. floor(sum/4096) is the sum of each
      * product's floor plus the carry of their low 12 bits, so the SH-2 needs
@@ -142,18 +143,40 @@ int t3_psx_mul_rot(const t3_psx_matrix_t* a,const t3_psx_matrix_t* b,
             const int32_t p0=(int32_t)a->m[i][0]*b->m[0][j];
             const int32_t p1=(int32_t)a->m[i][1]*b->m[1][j];
             const int32_t p2=(int32_t)a->m[i][2]*b->m[2][j];
-            r.m[i][j]=sat16(sat_floor_shift_i32(p0,12u)+sat_floor_shift_i32(p1,12u)+sat_floor_shift_i32(p2,12u)+
+            r->m[i][j]=sat16(sat_floor_shift_i32(p0,12u)+sat_floor_shift_i32(p1,12u)+sat_floor_shift_i32(p2,12u)+
                 (int32_t)((uint32_t)((p0&4095)+(p1&4095)+(p2&4095))>>12));
         }
-    t3_psx_matrix_copy(out,&r);
-    return 1;
+}
 #endif
+int t3_psx_mul_rot(const t3_psx_matrix_t* a,const t3_psx_matrix_t* b,
+                   t3_psx_matrix_t* out) {
+    t3_psx_matrix_t temporary;
+    if(!a || !b || !out)return 0;
+#if defined(__sh__)
+    t3_psx_matrix_t* const r=(out==a || out==b)?&temporary:out;
+    t3_psx_mul_rot_sh2(a,b,r);
+#if defined(T3_SH2_KERNEL_VERIFY)
+    {
+        t3_psx_matrix_t reference;
+        mul_rot_c(a,b,&reference);
+        ++t3_sh2_kernel_verify[T3_SH2_VERIFY_MUL_CALLS];
+        if(bytes_differ(&reference,r,sizeof reference))
+            ++t3_sh2_kernel_verify[T3_SH2_VERIFY_MUL_DIFFS];
+    }
+#endif
+    if(r!=out)t3_psx_matrix_copy(out,r);
+#else
+    mul_rot_c(a,b,&temporary);
+    t3_psx_matrix_copy(out,&temporary);
+#endif
+    return 1;
 }
 static int valid_vec(t3_vec3i_t p) {
     return p.x>=-T3_PSX_UNIT_LIMIT && p.x<=T3_PSX_UNIT_LIMIT &&
            p.y>=-T3_PSX_UNIT_LIMIT && p.y<=T3_PSX_UNIT_LIMIT &&
            p.z>=-T3_PSX_UNIT_LIMIT && p.z<=T3_PSX_UNIT_LIMIT;
 }
+#if defined(T3_COMPOSE_C)
 static int place(const t3_psx_joint_t* parent,const t3_vec3i_t* delta,
                  t3_vec3i_t* out) {
     int32_t coords[3];
@@ -170,6 +193,7 @@ static int place(const t3_psx_joint_t* parent,const t3_vec3i_t* delta,
     out->z=coords[2];
     return 1;
 }
+#endif
 #if defined(T3_POSE_TOPOLOGY_FAST)
 /* The part table whose topology was last checked, and the result. */
 static const t3_psx_part_t* checked_parts;
@@ -180,6 +204,39 @@ void t3_psx_pose_topology_reset(void) {
     checked_parts=0;checked_ok=0u;
 #endif
 }
+/* The definition of the parts loop. It writes only the parts it composes
+ * (rotation, zero pad, origin) into result and their mask into *mask, and
+ * returns 0 when a part fails its checks (when check_topology) or a
+ * coordinate leaves the limit. psx_pose_sh2.s does the same for a checked table. */
+#if defined(T3_COMPOSE_C)
+static T3_REFERENCE int compose_loop(const t3_psx_part_t parts[T3_PSX_DRAW_PARTS],
+                        const t3_psx_matrix_t slots[T3_PSX_ROTATION_SLOTS],
+                        uint32_t valid_slots,const t3_psx_joint_t* root,
+                        t3_psx_joint_t result[T3_PSX_DRAW_PARTS],
+                        uint32_t* mask_out,int check_topology) {
+    uint32_t mask=0u;
+    for(unsigned i=0;i<T3_PSX_DRAW_PARTS;++i) {
+        const t3_psx_part_t* p=&parts[i];
+        const t3_psx_joint_t* par;
+        if(check_topology && (p->parent < -1 || p->parent >= (int)i ||
+           p->slot>=T3_PSX_DRAW_PARTS || !valid_vec(p->offset)))
+            return 0;
+        /* Slots 18..21 are costume-attachment rotations: no IK/FK
+         * equivalent until attachment dynamics are implemented. */
+        if(p->slot>=T3_PSX_ROTATION_SLOTS ||
+           !(valid_slots & t3_psx_bit(p->slot)))continue;
+        if(p->parent>=0 && !(mask & t3_psx_bit((unsigned)p->parent)))continue;
+        par=p->parent<0?root:&result[p->parent];
+        mul_rot_c(&par->rotation,&slots[p->slot],&result[i].rotation);
+        if(!place(par,&p->offset,&result[i].origin))return 0;
+        __builtin_memset((uint8_t*)&result[i]+sizeof(t3_psx_matrix_t),0,
+                         offsetof(t3_psx_joint_t,origin)-sizeof(t3_psx_matrix_t));
+        mask|=t3_psx_bit(i);
+    }
+    *mask_out=mask;
+    return 1;
+}
+#endif
 int T3_SIM_IMPL(t3_psx_compose_parts)(const t3_psx_part_t parts[T3_PSX_DRAW_PARTS],
                          const t3_psx_matrix_t slots[T3_PSX_ROTATION_SLOTS],
                          uint32_t valid_slots,const t3_psx_joint_t* root,
@@ -187,7 +244,8 @@ int T3_SIM_IMPL(t3_psx_compose_parts)(const t3_psx_part_t parts[T3_PSX_DRAW_PART
                          uint32_t* valid_parts) {
     /* Only the parts in mask are written; the rest are zeroed before the copy
      * instead of zero-filling the whole array first, and a written part's
-     * padding is zeroed with it (callers compare joints as bytes). */
+     * padding is zeroed with it (callers compare joints as bytes). The copy
+     * stays: a failed call must leave out as it was. */
     t3_psx_joint_t result[T3_PSX_DRAW_PARTS];
     uint32_t mask=0u;
     unsigned i;
@@ -210,33 +268,37 @@ int T3_SIM_IMPL(t3_psx_compose_parts)(const t3_psx_part_t parts[T3_PSX_DRAW_PART
         }
         checked_ok=1u;checked_parts=parts;
     }
-    const uint32_t topology_ok=checked_ok;
-#endif
-    for(i=0;i<T3_PSX_DRAW_PARTS;++i) {
-        const t3_psx_part_t* p=&parts[i];
-        const t3_psx_joint_t* par;
-#if !defined(T3_POSE_TOPOLOGY_FAST)
-        if(p->parent < -1 || p->parent >= (int)i ||
-           p->slot>=T3_PSX_DRAW_PARTS || !valid_vec(p->offset))
-            return 0;
+    const int check_topology=!checked_ok;
 #else
-        if(!topology_ok && (p->parent < -1 || p->parent >= (int)i ||
-           p->slot>=T3_PSX_DRAW_PARTS || !valid_vec(p->offset)))
-            return 0;
+    const int check_topology=1;
 #endif
-        /* Slots 18..21 are costume-attachment rotations: no IK/FK
-         * equivalent until attachment dynamics are implemented. */
-        if(p->slot>=T3_PSX_ROTATION_SLOTS ||
-           !(valid_slots & t3_psx_bit(p->slot)))continue;
-        if(p->parent>=0 && !(mask & t3_psx_bit((unsigned)p->parent)))continue;
-        par=p->parent<0?root:&result[p->parent];
-        if(!t3_psx_mul_rot(&par->rotation,&slots[p->slot],
-                           &result[i].rotation) ||
-           !place(par,&p->offset,&result[i].origin))return 0;
-        __builtin_memset((uint8_t*)&result[i]+sizeof(t3_psx_matrix_t),0,
-                         offsetof(t3_psx_joint_t,origin)-sizeof(t3_psx_matrix_t));
-        mask|=t3_psx_bit(i);
+#if defined(__sh__) && defined(T3_POSE_TOPOLOGY_FAST)
+    /* A table that failed its check fails again at that part (every part is
+     * reached unless a coordinate fails first), so only a checked one runs. */
+    if(check_topology)return 0;
+    {
+        const int32_t composed=t3_psx_compose_parts_sh2(parts,slots,valid_slots,root,result);
+#if defined(T3_SH2_KERNEL_VERIFY)
+        {
+            /* On the stack: neither Work RAM has room for a static one. The
+             * verify build checks the Slave stack's unused depth. */
+            t3_psx_joint_t reference[T3_PSX_DRAW_PARTS];
+            uint32_t reference_mask=0u;
+            const int ok=compose_loop(parts,slots,valid_slots,root,reference,&reference_mask,0);
+            int differs=ok!=(composed>=0) || (ok && reference_mask!=(uint32_t)composed);
+            for(i=0;ok && !differs && i<T3_PSX_DRAW_PARTS;++i)
+                if((reference_mask&t3_psx_bit(i)) &&
+                   bytes_differ(&reference[i],&result[i],sizeof result[i]))differs=1;
+            ++t3_sh2_kernel_verify[T3_SH2_VERIFY_COMPOSE_CALLS];
+            if(differs)++t3_sh2_kernel_verify[T3_SH2_VERIFY_COMPOSE_DIFFS];
+        }
+#endif
+        if(composed<0)return 0;
+        mask=(uint32_t)composed;
     }
+#else
+    if(!compose_loop(parts,slots,valid_slots,root,result,&mask,check_topology))return 0;
+#endif
     for(i=0;i<T3_PSX_DRAW_PARTS;++i)
         if(!(mask&t3_psx_bit(i)))__builtin_memset(&result[i],0,sizeof result[i]);
     __builtin_memcpy(out,result,sizeof(result)); /* one call, not one per part */
