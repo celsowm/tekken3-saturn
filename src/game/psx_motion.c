@@ -4,6 +4,7 @@
  * tools/research/motion.py and camera_scripts.py original-code ports. */
 #include "sim_profile.h"
 #include "psx_motion.h"
+#include "psx_le.h"
 #include <saturn/int_math.h>
 #include <limits.h>
 
@@ -35,6 +36,18 @@ static int get_word(const t3_motion_tables_t* t, uint32_t addr, uint16_t* out) {
     if (!get_byte(t,addr,&lo) || !get_byte(t,addr+1u,&hi)) return 0;
     *out=(uint16_t)((uint16_t)lo | ((uint16_t)hi<<8u));
     return 1;
+}
+/* A whole, aligned weight table. evaluate reads its words at
+ * t9 + 0x300/0x402/0x504 and t8 + 0x200, where t8 and t9 are the table base
+ * plus or minus a looked-up byte times two (at most 510): table offsets 0x142
+ * to 0x545, all inside T3_PSX_SPLINE_TABLE_BYTES and all even. So with such a
+ * table those reads need no range check and are one aligned load each. */
+static int whole_table(const t3_motion_tables_t* t) {
+    return t && t->blob && t->length>=T3_PSX_SPLINE_TABLE_BYTES && T3_PSX_LE_ALIGNED(t->blob);
+}
+static inline int weight_word(const t3_motion_tables_t* t,int whole,uint32_t addr,uint16_t* out) {
+    if(whole){*out=(uint16_t)t3_psx_le16(t->blob+(addr-TABLE_START));return 1;}
+    return get_word(t,addr,out);
 }
 static int16_t get_key(const t3_motion_stream_t* s,unsigned ch,unsigned k) {
     return signed16(le16(s->data+s->key_offset[ch]+(size_t)k*2u));
@@ -161,6 +174,7 @@ static int evaluate(const t3_motion_stream_t* s, unsigned ch, unsigned frame, un
     /* Only the low 32 bits of the weighted sum are used: products and sums
      * modulo 2^32 give it without 64-bit multiplies on the SH-2. */
     uint32_t weighted;
+    const int whole=whole_table(t);
     /* The original's loop read the next key before it stopped on the frame. */
     if(cur!=frames-1u && w->next<k)p3+=floor_shift(get_key(s,ch,w->next),5u)*scale;
     /* Our parser validated knot sums. Do not access an undefined segment. */
@@ -178,21 +192,21 @@ static int evaluate(const t3_motion_stream_t* s, unsigned ch, unsigned frame, un
     if(local>key_base)return -1;
     t9=key_base-local;
     if(prev==0u) {
-        if (!get_word(t,t9+0x300u,&a0) ||
-            !get_word(t,t9+0x504u,&lookup_word))return 0;
+        if (!weight_word(t,whole,t9+0x300u,&a0) ||
+            !weight_word(t,whole,t9+0x504u,&lookup_word))return 0;
         a1=lookup_word;
         weighted=(uint32_t)a0*(uint32_t)(p3-p1);
     } else {
-        if (!get_word(t,t8+0x200u,&a0))return 0;
+        if (!weight_word(t,whole,t8+0x200u,&a0))return 0;
         weighted=(uint32_t)a0*(uint32_t)(p0-p1);
         if(cur!=frames-1u) {
-            if (!get_word(t,t9+0x300u,&a2) ||
-                !get_word(t,t9+0x402u,&lookup_word))return 0;
+            if (!weight_word(t,whole,t9+0x300u,&a2) ||
+                !weight_word(t,whole,t9+0x402u,&lookup_word))return 0;
             a1=lookup_word;
             weighted+=(uint32_t)a2*(uint32_t)(p3-p1);
         } else {
-            if (!get_word(t,t9+0x504u,&lookup_word) ||
-                !get_word(t,t9+0x300u,&a3))return 0;
+            if (!weight_word(t,whole,t9+0x504u,&lookup_word) ||
+                !weight_word(t,whole,t9+0x300u,&a3))return 0;
             /* The final-segment coefficient is a 32-bit sum. It commonly
              * equals 0x10000 at the endpoint; narrowing to16 erased it. */
             a1=(uint32_t)lookup_word+a3+0x2AABu;

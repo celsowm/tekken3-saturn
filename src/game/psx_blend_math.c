@@ -6,6 +6,7 @@
  * explicit portable wrapping/rounding and atomic validation, no global RAM.
  * See NOTICE.md and third_party/Tekken3Remake/LICENSE.md. */
 #include "psx_blend_math.h"
+#include "psx_le.h"
 #include <saturn/int_math.h>
 
 static int16_t s16(int32_t x) {
@@ -28,7 +29,8 @@ static int32_t floor_shift_small(int32_t x,unsigned s) {
 int t3_psx_vector_normal(const int32_t v[3],const t3_psx_rsqrt_t* table,int32_t out[3]) {
     int32_t c[3],sq,norm,coefficient;
     unsigned lz=0,shift;
-    if(!v || !table || !table->data || table->size!=T3_PSX_RSQRT_BYTES || !out)return 0;
+    if(!v || !table || !table->data || table->size!=T3_PSX_RSQRT_BYTES || !out ||
+       !T3_PSX_LE_ALIGNED(table->data))return 0;
     for(unsigned i=0;i<3;++i)c[i]=s16(v[i]);
     sq=s32((int64_t)c[0]*c[0]+(int64_t)c[1]*c[1]+(int64_t)c[2]*c[2]);
     if(sq==0){out[0]=out[1]=out[2]=0;return 1;}
@@ -46,7 +48,7 @@ int t3_psx_vector_normal(const int32_t v[3],const t3_psx_rsqrt_t* table,int32_t 
     /* Nonzero positive sq yields 64..255; wrapped-negative sq -128..-1. */
     {
         unsigned at=(unsigned)(norm+128)*2u;
-        coefficient=s16((int32_t)table->data[at]|((int32_t)table->data[at+1u]<<8));
+        coefficient=t3_psx_le16(table->data+at);
     }
     /* |coefficient*c| <= 2^30, so the product needs no wrapping. */
     for(unsigned i=0;i<3;++i)out[i]=floor_shift_small(coefficient*c[i],shift);

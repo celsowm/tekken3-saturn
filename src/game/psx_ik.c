@@ -1,6 +1,7 @@
 #include "sim_profile.h"
 #include "psx_ik.h"
 #include "sh2_divide.h"
+#include "psx_le.h"
 #include <saturn/int_math.h>
 #include <stdint.h>
 
@@ -17,9 +18,7 @@ static const unsigned k_target[4]={3,6,9,12};
 static int16_t signed16(uint16_t u) {
     return (int16_t)(u<0x8000u?(int32_t)u:(int32_t)u-65536);
 }
-static int32_t signed32(uint32_t u) {
-    return u<0x80000000u?(int32_t)u:(int32_t)((int64_t)u-4294967296LL);
-}
+
 /* The original's intermediates wrap at 32 bits, so every product and sum below
  * can be taken modulo 2^32; a 64-bit form would only add a helper call per shift. */
 static inline uint32_t mul(int32_t x,int32_t y) {return (uint32_t)x*(uint32_t)y;}
@@ -28,13 +27,9 @@ static inline int32_t trunc12(int32_t v) {return v<0?ASR(v+4095,12u):ASR(v,12u);
 static int16_t sat16(int64_t v) {
     return (int16_t)(v>32767?32767:(v< -32768?-32768:v));
 }
-static int32_t read32(const uint8_t* p) {
-    return signed32((uint32_t)p[0]|((uint32_t)p[1]<<8u)|
-           ((uint32_t)p[2]<<16u)|((uint32_t)p[3]<<24u));
-}
-static int16_t read16(const uint8_t* p) {
-    return signed16((uint16_t)(p[0]|((uint16_t)p[1]<<8u)));
-}
+/* Every read is at an even offset of an aligned table (table_ok). */
+static int32_t read32(const uint8_t* p) {return t3_psx_le32(p);}
+static int16_t read16(const uint8_t* p) {return t3_psx_le16(p);}
 static int16_t trig_lookup(const t3_psx_trig_t* t,int16_t angle,int is_cos) {
     size_t p=(((uint16_t)angle>>3u)&0x1FFEu)+(is_cos?0x800u:0u);
     return read16(t->data+p);
@@ -42,7 +37,8 @@ static int16_t trig_lookup(const t3_psx_trig_t* t,int16_t angle,int is_cos) {
 static int table_ok(const t3_psx_ik_tables_t* table) {
     return table && table->trig.data &&
         table->trig.size==T3_PSX_TRIG_BYTES &&
-        table->ik_blob && table->ik_size==T3_PSX_IK_BYTES;
+        table->ik_blob && table->ik_size==T3_PSX_IK_BYTES &&
+        T3_PSX_LE_ALIGNED(table->trig.data) && T3_PSX_LE_ALIGNED(table->ik_blob);
 }
 static void vec3(const uint8_t* p,t3_vec3i_t* out) {
     out->x=read32(p);out->y=read32(p+4u);out->z=read32(p+8u);

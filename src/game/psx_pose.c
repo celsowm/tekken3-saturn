@@ -1,5 +1,6 @@
 #include "sim_profile.h"
 #include "psx_pose.h"
+#include "psx_le.h"
 #include <saturn/int_math.h>
 #include <stdint.h>
 
@@ -21,12 +22,11 @@ static int16_t gpf(int32_t a,int32_t b) {
 static int16_t sine(const t3_psx_trig_t* table,uint16_t angle,unsigned cos) {
     size_t index=(size_t)(((uint32_t)angle>>3u)&0x1FFEu)+
                  (cos?0x800u:0u);
-    uint16_t w=(uint16_t)(table->data[index] |
-        ((uint16_t)table->data[index+1u]<<8u));
-    return wrap16((int32_t)w);
+    return t3_psx_le16(table->data+index);
 }
 static int valid_table(const t3_psx_trig_t* table) {
-    return table && table->data && table->size==T3_PSX_TRIG_BYTES;
+    return table && table->data && table->size==T3_PSX_TRIG_BYTES &&
+        T3_PSX_LE_ALIGNED(table->data);
 }
 
 int t3_psx_euler_matrix(int16_t x,int16_t y,int16_t z,

@@ -231,7 +231,8 @@ extern const uint8_t t3_local_second_bank[{max(1,len(second))}];
                 f"uint8_t t3_local_common[{max(1,common_bytes)}] T3_COLD_STORAGE;\n"
                 +(f"uint8_t t3_local_second_bank[{second_bytes}] T3_COLD_STORAGE;\n" if second_bytes else ""))
     def emit(name,data):
-        return ("const uint8_t "+name+"["+str(max(1,len(data)))+"] = {\n"+
+        # Aligned so the SH-2 reads their little-endian words with mov.w (src/game/psx_le.h).
+        return ("const uint8_t "+name+"["+str(max(1,len(data)))+"] __attribute__((aligned(4))) = {\n"+
                 "".join("    "+",".join(str(b) for b in data[i:i+24])+",\n"
                         for i in range(0,len(data),24))+
                 ("    0,\n" if not data else "")+"};\n")
