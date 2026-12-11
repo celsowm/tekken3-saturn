@@ -69,7 +69,12 @@ enum { BRANCH_FILTER_WORDS=2112 };
 #else
 enum { BRANCH_FILTER_WORDS=2112 };
 #endif
+#if defined(T3_HIGH_WORK_BUFFERS)
+/* Read about 15 times a field: it gives its High WRAM to hotter buffers. */
+static uint32_t g_branch_filter_words[BRANCH_FILTER_WORDS] __attribute__((section(".wram_l")));
+#else
 static uint32_t g_branch_filter_words[BRANCH_FILTER_WORDS] T3_HOT_WRAM;
+#endif
 static t3_branch_input_filter_t g_branch_filters[4] __attribute__((section(".wram_l")));
 volatile uint32_t g_t3_branch_filter_ready,g_t3_branch_filter_words;
 static int build_input_filter(unsigned slot,const uint8_t* rows,size_t bytes) {

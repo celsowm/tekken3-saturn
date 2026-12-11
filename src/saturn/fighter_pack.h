@@ -32,6 +32,11 @@ void* t3_fighter_pack_force_scratch(void);
 void* t3_fighter_pack_unused_arena(uint32_t* bytes);
 #define T3_FORCE_PACK_SCRATCH_BYTES 4096u
 #endif
+#if defined(T3_BENCH_PROBE)
+/* The bench disc's probes: the arena past the loaded banks and camera streams
+ * (NULL before they load). Invalidated by a reload. */
+void* t3_fighter_pack_bench_arena_tail(uint32_t* bytes);
+#endif
 
 enum {
     T3_PACK_HOT=0,T3_PACK_ARCHIVE,T3_PACK_BANK,T3_PACK_CAMERA,

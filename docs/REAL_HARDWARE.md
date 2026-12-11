@@ -510,3 +510,145 @@ Mednafen, 120 s, final SDK, same pad hashes as before:
 So the boot-state fixes cost nothing and, as expected, gain nothing when the emulator already had the
 cache on. The next hardware result to look for is `MCCR` and `SCCR` in the report. Package:
 `build/tekken3-saturn-v0.1.2-hwreport-c.zip`.
+
+## Bench discs on SAROO, 2026-12-10 (V0.6.1)
+
+`-DT3_BENCH=<label> -DT3_TEST_SKIP_INTRO=ON -DT3_DEMO_PAIR=0,3`: the attract fight from
+tick 600, overlay off, one photo of the result page per disc. NTSC console.
+
+| Disc | Levers | Images/s | Game speed | Drops/min | Images / fields / ticks / drops |
+|---|---|---|---|---|---|
+| BASE | none | 13.7 | 87% | 480 | 609 / 2676 / 2320 / 357 |
+| RC1 | `T3_POSE_HELPER`, `T3_MASTER_WHOLE_ACTOR` | 14.9 | 92% | 282 | 624 / 2519 / 2322 / 197 |
+| RC1-EARLY | RC1 + `T3_EARLY_TICK` | 14.8 | 92% | 286 | 621 / 2516 / 2315 / 200 |
+
+- RC1 stays in V0.6.1.
+- `T3_EARLY_TICK` is rejected: 258 early ticks ran and nothing improved.
+- One run per disc, so differences of about 1% are not meaningful.
+- Mednafen and Ymir run this fight at 30 to 43 images/s and rank BASE above RC1; they
+  cannot measure performance.
+
+### Bench disc with probes (`T3_BENCH_PROBE`, 2026-12-10)
+
+The RC1 bench disc, built with `-DT3_BENCH=RC1 -DT3_DEMO_PAIR=0,3 -DT3_TEST_SKIP_INTRO=ON`
+(and now `-DT3_BENCH_PROBE=ON`, since a plain bench disc leaves the probes out),
+now carries `src/saturn/bench_probe.c`. Its result screen cycles through four pages, 8 s each
+("PAGINA n DE 4"):
+
+1. The summary, as before.
+2. PC MASTER 16B and 3. PC SLAVE 16B: both CPUs are sampled through the measured window
+   (LibSaturn `saturn/pc_sample.h`, about 2,300 samples/s each). After 1,000 ticks, each one
+   zooms on its eight busiest 512-byte blocks and recounts them in 16-byte blocks, so functions
+   that share a block come apart. Rows read "ADDR PER CHK" (per mille of the samples taken
+   after the zoom). ZOOM is the share of those samples the zoomed blocks hold.
+4. MEMORIA: nanoseconds ×10 per access (LibSaturn `saturn/membench.h`). The rows are hits,
+   line misses, byte streams, cache-through reads and writes in High and Low WRAM. SL and SH
+   repeat the misses while the Slave reads Low or High WRAM.
+
+To map a photo's rows to functions, type them under `MASTER 16` and `SLAVE 16` lines, then run
+`tools/pc_sample_report.py --elf build/bench-probe-elf/tekken3_saturn.elf --rows rows.txt --blocks 20`.
+That ELF is the one on the card (`SAROO/ISO/T3_BENCH_PROBE`).
+
+The probes need room in High WRAM, so a bench disc leaves out the Ogre scene. It also gives
+up 1 KB of each fighter store: the bench pair needs 46,473 and 47,093 bytes of 47,792.
+The fighter histograms live in the arena's unused tail. The samplers cost about 1% of each
+CPU, so this disc's images/s are not comparable to the RC1 row above. Ymir shows that the
+pages work, but its numbers are not the console's.
+
+#### Results on the SAROO (2026-12-10)
+
+The summary page read 11.9 images/s and 86% speed, against 14.9 and 92% for plain RC1.
+The probes therefore cost about 20%, not 1%: treat the shares below as a guide, not as
+exact. The rows typed from the photos are in `docs/bench_probe_rows_2026-12-10.txt`
+(every check digit matches except four rows that the "PERFECT" banner hides; those four
+were rebuilt from the check digit).
+
+Memory, in ns×10 per access (each test includes the loop's own cost, so compare each
+row with `HI HIT`):
+
+| Test | ns×10 | Above a cache hit |
+| --- | ---: | ---: |
+| HI HIT R32 | 3485 | 0 |
+| HI MISS R32 (one 16-byte line) | 6175 | 269 ns |
+| LO MISS R32 (one 16-byte line) | 24670 | 2,118 ns, about 8× High |
+| HI UNC R32 | 6175 | 269 ns |
+| LO UNC R32 | 8813 | 533 ns |
+| HI SEQ R8 / LO SEQ R8 | 3995 / 5015 | |
+| HI W32 / LO W32 | 3154 / 5456 | |
+| HI MISS, Slave reading Low | 26178 | 2,269 ns, about 8× alone |
+| LO MISS, Slave reading Low | 45004 | |
+| LO SEQ8, Slave reading Low | 5752 | |
+| HI MISS, Slave reading High | 7224 | 374 ns |
+| LO MISS, Slave reading High | 25911 | |
+
+Findings:
+
+- A cached line fill from Low WRAM costs about 8 times one from High WRAM. Low WRAM gains
+  nothing from the burst: a line costs four uncached reads. For sparse reads (4 bytes of
+  each line), the cache-through alias is about 4 times cheaper than the cache.
+- Low WRAM traffic on one CPU stalls the other. While the Slave reads Low WRAM, the
+  Master's High WRAM misses cost 8 times as much. While the Slave reads High WRAM, they
+  cost only about 40% more.
+- Neither CPU is saturated. The Slave spends at least 11% of its samples in
+  `slave_wait_request` (shown as `frt::counter` and `frt::capture_pending`, which are
+  inlined into it). The Master spends about 11% in the executor
+  (`gather_candidates`, `dispatch_one`, `master_receive`).
+- Master work seen through the zoom: `sat_skin_rigid_project_sh2` 7.2%,
+  `sat_scene3d_screen_cull_sh2` 5.9%, `sat_scene3d_program_run_sh2` 5.3%,
+  `t3_fighter_light_part_sh2` 1.3%. The zoom covered 44.5% of the Master's samples.
+- Slave work seen through the zoom: `memcpy` 3.5%, `saturn_copy_halfwords` 1.0%, the
+  motion readers (`sample_one`, `rd4`, `t3_psx_compose_parts`) about 3.3%. The zoom
+  covered only 27.6% of the Slave's samples, so the Slave's work is spread thinly.
+
+### Who uses Low WRAM, counted in Ymir (2026-12-10)
+
+The LibSaturn harness now counts every SH-2 access by CPU, PC, region (Low, High, other)
+and kind (cache hit, line fill, cache-through read, write), per function
+(`PREFIX.bus.csv`) and per 16-byte data line (`PREFIX.lines.csv`). It is part of
+`saturn_probe.py --debug-profile`. `scripts/ymir_bus_report.py` prices the counts with
+the console's costs above. The counts are exact for the emulated run; the prices are
+the console's. The run covered 1,200 fields of the attract fight (fields 2400 to 3600).
+
+Estimated Low WRAM stall per field: Master 1.26 ms, Slave 0.85 ms. The motion data costs
+little: `g_arena` 0.17 ms and `t3_local_common` 0.12 ms. Four small work buffers cost
+1.47 ms:
+
+| Object | Bytes | ms per field | Main use |
+| --- | ---: | ---: | --- |
+| `g_clip_joints` | 2,816 | 0.71 | `sat_skin_clip_joints_sh2` writes, `sat_skin_project_range` reads |
+| `g_tables` | 7,392 | 0.37 | `t3_stage_vdp2_prepare` writes (Slave), `copy_vram` reads |
+| `g_order` | 3,396 | 0.23 | painter order (`paint_order_grouped_buckets`) |
+| `g_fused_actors` | 1,516 | 0.16 | fused-actor context |
+
+`T3_HIGH_WORK_BUFFERS` (on by default since 2026-12-11) moves those four to High WRAM. In exchange it
+moves `g_branch_filter_words` (11,280 B, about 15 accesses a field) and
+`g_mixed_ot_face_slots` (3,524 B, about 1 access a field) to Low WRAM. The world scratch
+looked cold in a 60-field window but takes 405 accesses a field over 1,200 fields (the
+mixed OT on frames with particles), so it stays put. The same count on the candidate:
+Low WRAM stall per field, Master 1.26 to 0.21 ms, Slave 0.85 to 0.43 ms. Low writes per
+field fell from 1,822 to 253 (Master) and 996 to 123 (Slave). The fight is unchanged
+(the same moment one tick apart at field 3000).
+
+This is a small share of the work. The larger stalls in the same count are instruction
+cache misses: Master 4,372 and Slave 7,745 line fills a field, about 1.2 and 2.1 ms at
+the High WRAM price. On the console the gain should show mostly as less contention
+between the two CPUs. Discs `T3_BENCH_HWB` (candidate) and `T3_BENCH_RC1` (control,
+rebuilt from the same tree) went onto the card together; their ELFs are in
+`build/bench-hwb-elf/`.
+
+#### HWB on the SAROO (2026-12-11)
+
+Two runs of `T3_BENCH_HWB`, page 1:
+
+| Run | Images/s | Game speed | Drops/min | Images / fields / ticks / drops |
+|---|---|---|---|---|
+| HWB 1 | 15.8 | 93% | 254 | 655 / 24?5 / 2318 / 176 |
+| HWB 2 | 15.7 | 93% | 253 | 654 / 24?5 / 2320 / 175 |
+| RC1 control (same tree) | 14.8 | 92% | 2?6 | 621 / 2518 / 2322 / 193 |
+| RC1 (2026-12-10) | 14.9 | 92% | 282 | 624 / 2519 / 2322 / 197 |
+
+The "PERFECT" banner hides one digit on some rows. HWB gains 6% images/s over its control
+(15.75 against 14.8), with about 9% fewer drops. That is at the top of the 3 to 6% the
+Ymir count predicted. The probe disc ran twice and moved less than 0.2%, so the console
+repeats well. `T3_HIGH_WORK_BUFFERS` is now on by default; the full game still links,
+Tekken Ball and the Ogre scene included.

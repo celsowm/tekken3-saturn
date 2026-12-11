@@ -41,6 +41,7 @@ def main() -> int:
     p.add_argument('--build', type=Path, default=ROOT / 'build' / 'saturn' / 'disc')
     p.add_argument('--folder', default='TEKKEN3', help='folder under SAROO/ISO (default: %(default)s)')
     p.add_argument('--wait', action='store_true', help='wait for the card to be inserted')
+    p.add_argument('--no-eject', action='store_true', help='leave the card mounted (another disc follows)')
     a = p.parse_args()
 
     sources = [a.build / name for name in FILES]
@@ -61,12 +62,19 @@ def main() -> int:
     for source in changed:
         print(f'copying {source.name}', flush=True)
         shutil.copyfile(source, target / source.name)
+    # No macOS metadata on the card (docs/SAROO_SD.md): the SAROO fell to the CD player screen with it.
+    (card / '.metadata_never_index').touch()
+    for name in ('.fseventsd', '.Spotlight-V100'):
+        shutil.rmtree(card / name, ignore_errors=True)
     subprocess.run(['sync'], check=True)
     # Unmounting flushes the card; the comparison reads what was written (macOS may serve it from cache).
     bad = [s.name for s in changed if digest(s) != digest(target / s.name)]
     if bad:
         notify('ERRO: copia diferente em ' + ', '.join(bad))
         return 1
+    if a.no_eject:
+        print(f'{a.folder} gravado e conferido; o cartao continua montado.', flush=True)
+        return 0
     for _ in range(5):
         if subprocess.run(['diskutil', 'eject', str(card)], capture_output=True).returncode == 0:
             notify(f'{a.folder} gravado. Pode tirar o cartao.')

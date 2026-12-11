@@ -970,6 +970,20 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
                 target_compile_definitions(tekken3_fight PRIVATE T3_POSE_HELPER_VERIFY=1)
             endif()
         endif()
+        # Hardware bench disc: the attract fight is measured from tick 600 to 4200 (one game minute, the same
+        # fight on every variant) and a results page then stays on screen. The value is the page's label.
+        set(T3_BENCH "" CACHE STRING "Test disc: label of the self-reporting bench (empty: off)")
+        if(NOT T3_BENCH STREQUAL "")
+            target_compile_definitions(tekken3_saturn PRIVATE "T3_BENCH=\"${T3_BENCH}\"")
+        endif()
+        # The bench's probes (bench_probe.c): PC samplers and memory costs on extra result pages. They cost about
+        # 20% of the speed on the console (2026-12-10), so a disc that compares speeds leaves them out.
+        option(T3_BENCH_PROBE "Bench disc: add the PC sampler and memory cost pages" OFF)
+        if(T3_BENCH_PROBE AND NOT T3_BENCH STREQUAL "")
+            target_compile_definitions(tekken3_saturn PRIVATE T3_BENCH_PROBE=1)
+            target_sources(tekken3_saturn PRIVATE src/saturn/bench_probe.c)
+            set_source_files_properties(src/saturn/bench_probe.c PROPERTIES COMPILE_OPTIONS "-Os")   # cold code, High WRAM is short
+        endif()
         set(T3_DEFERRED_TICKS "" CACHE STRING "Test: ticks run during render (empty: 4)")
         if(NOT T3_DEFERRED_TICKS STREQUAL "")
             target_compile_definitions(tekken3_saturn PRIVATE T3_DEFERRED_TICKS=${T3_DEFERRED_TICKS})
@@ -1051,6 +1065,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     option(T3_MASTER_WHOLE_ACTOR "The Master prepares a whole-mesh actor 1 when its share is 100%" ON)
     if(T3_MASTER_WHOLE_ACTOR AND T3_SKIN_TO_SCREEN)
         target_compile_definitions(tekken3_saturn PRIVATE T3_MASTER_WHOLE_ACTOR=1)
+    endif()
+    # A Low WRAM line fill costs about 8 times a High one on the console, and Low traffic stalls the other CPU
+    # (docs/REAL_HARDWARE.md, "Results on the SAROO"). The fight's busiest small Low buffers (clip joints, VDP2
+    # tables, paint order, fused-actor context; 15,120 B) trade places with High data the fight barely touches
+    # (branch filter words, mixed-OT face slots; 14,804 B). Counts: scripts/ymir_bus_report.py.
+    option(T3_HIGH_WORK_BUFFERS "Keep the fight's busiest small work buffers in High WRAM" ON)
+    if(T3_HIGH_WORK_BUFFERS)
+        target_compile_definitions(tekken3_saturn PRIVATE T3_HIGH_WORK_BUFFERS=1)
     endif()
     option(T3_MASTER_SKIN_CHECK "Diagnostic: re-project actor 1 on the Master after a split image and count differing vertices" OFF)
     if(T3_MASTER_SKIN_CHECK)
@@ -2443,7 +2465,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     set(T3_LADDER_SELFTEST_STAGE "0" CACHE STRING "Test builds: the ladder fight (0-9) a new run starts at")
     if(T3_FIGHTER_PACKS)
         # Ladder fight 10: the Ogre scene runs in this program (PHASE_OGRE) before the reload against True Ogre.
-        target_compile_definitions(tekken3_saturn PRIVATE T3_OGRE_SCENE=1)
+        # A bench disc with probes only plays the attract fight and leaves it out: the probes need the room.
+        if(T3_BENCH STREQUAL "" OR NOT T3_BENCH_PROBE)
+            target_compile_definitions(tekken3_saturn PRIVATE T3_OGRE_SCENE=1)
+        endif()
         # Its code needs Work RAM High: the Master stack's deepest point was 10,940 bytes in arcade fights
         # (main.c T3_STACK_PAINT, 2026-11) and 10,944 in the attract fights (2026-12-05, Ymir, 16,600 fields),
         # so 12.5 KB of the SDK's 16 KB reserve keep a 1.8 KB margin.
@@ -2530,7 +2555,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         # Nor for the pose helper's Master data (src/saturn/pose_helper.c).
         list(REMOVE_ITEM _t3_ball_defs T3_POSE_HELPER=1)
         # Nor for the Master's whole-actor path (36 bytes over with it).
-        list(REMOVE_ITEM _t3_ball_defs T3_MASTER_WHOLE_ACTOR=1)
+        list(REMOVE_ITEM _t3_ball_defs T3_MASTER_WHOLE_ACTOR=1 T3_HIGH_WORK_BUFFERS=1)
+        list(FILTER _t3_ball_defs EXCLUDE REGEX "^T3_BENCH(_PROBE)?=")   # the bench measures the attract fight only
         set_property(TARGET tekken3_ball PROPERTY COMPILE_DEFINITIONS ${_t3_ball_defs})
         get_target_property(_t3_ball_link tekken3_ball LINK_OPTIONS)
         if(_t3_ball_link)

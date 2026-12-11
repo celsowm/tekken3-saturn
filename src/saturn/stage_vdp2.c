@@ -71,7 +71,11 @@ typedef struct {
 #endif
     ];
 } tables_t;
+#if defined(T3_HIGH_WORK_BUFFERS)
+static tables_t g_tables[2] __attribute__((aligned(4)));
+#else
 static tables_t g_tables[2] __attribute__((section(".wram_l"),aligned(4)));
+#endif
 /* Per slot, the cell panorama's NBG0 scroll X, scroll Y, increment X, increment Y (registers 0x70..0x7E, high
  * word first). Its line mapping is linear (one column, one increment, rows a fixed step apart), so whole-screen
  * registers show it: a SAROO console showed the per-line table version as columns of cells at the wrong height. */

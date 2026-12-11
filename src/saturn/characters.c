@@ -1206,7 +1206,11 @@ typedef struct {
     t3_character_phase_profile_t phase;
 #endif
 } fused_actor_context_t;
+#if defined(T3_HIGH_WORK_BUFFERS)
+static fused_actor_context_t g_fused_actors;
+#else
 static fused_actor_context_t g_fused_actors __attribute__((section(".wram_l")));
+#endif
 #if defined(T3_MIXED_OT_DIAGNOSTIC)
 enum { MIXED_OT_CAP=T3_FACE_COUNT*2u+T3_PSX_EFFECT_CAPACITY };
 _Static_assert(sizeof(g_stage_world_scratch[0])>=MIXED_OT_CAP*sizeof(t3_psx_scene_ot_entry_t),"mixed OT entries exceed scratch");
@@ -1255,7 +1259,11 @@ volatile uint32_t g_t3_mixed_ot_considered_last,g_t3_mixed_ot_depth_last;
 /* W3.3 of docs/POST_VRAM_FRAME_RATE_PLAN.md: only the faces that survive
  * the coverage test enter the OT, so the entry list is short. The slot of
  * every live face is kept: the compacted entry index is not the face index. */
-static uint16_t g_mixed_ot_face_slots[MIXED_OT_CAP];
+static uint16_t g_mixed_ot_face_slots[MIXED_OT_CAP]
+#if defined(T3_HIGH_WORK_BUFFERS)
+    __attribute__((section(".wram_l")))   /* about one access a field: it gives its room to hotter buffers */
+#endif
+    ;
 #endif
 #if defined(T3_MIXED_OT_LIVE_ENTRIES_CHECK)
 /* W3.4 of docs/POST_VRAM_FRAME_RATE_PLAN.md: the compacted entry list must
@@ -1702,7 +1710,7 @@ uint32_t g_t3_phase_sums[sizeof(t3_character_phase_profile_t)/sizeof(uint16_t)],
 /* Each actor's joints times the placement and the camera, written and read by
  * the CPU that prepares the actor. */
 static sat_mat4_t g_clip_joints[ACTOR_COUNT][T3_JOINT_COUNT]
-#if defined(T3_ORIGINAL_FIGHTER_OT) && defined(T3_PARTICLE_PREPARE)
+#if defined(T3_ORIGINAL_FIGHTER_OT) && defined(T3_PARTICLE_PREPARE) && !defined(T3_HIGH_WORK_BUFFERS)
     __attribute__((section(".wram_l")))
 #endif
     ;

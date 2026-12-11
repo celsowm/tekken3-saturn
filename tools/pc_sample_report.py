@@ -8,8 +8,10 @@ Two sources:
   --rows FILE        Rows read off the console's PC MASTER / PC SLAVE pages, one
                      per line: "ADDR PER CHK" (e.g. "1A3C0 087 7"). Lines
                      starting with "MASTER" or "SLAVE" switch the CPU (the block
-                     size follows it: 512 and 256 bytes). The check digit is
-                     verified, so a misread row is reported, not mapped.
+                     size follows it: 512 and 256 bytes, or the size given after
+                     it, as "MASTER 16" for the bench disc's 16B pages). The
+                     check digit is verified, so a misread row is reported, not
+                     mapped.
 
 Each block is shared out among the functions it overlaps, in proportion to the
 bytes of each in the block (a sample's address within a block is unknown). The
@@ -97,9 +99,13 @@ def from_rows(path):
         text = line.strip().upper()
         if not text or text.startswith("#"):
             continue
-        if text.split()[0] in SHIFT:
-            cpu = text.split()[0]
-            result.setdefault(cpu, (1 << SHIFT[cpu], None, None, []))
+        words = text.split()
+        if words[0] in SHIFT:
+            cpu = words[0]
+            size = int(words[1]) if len(words) > 1 else 1 << SHIFT[cpu]
+            if cpu in result and result[cpu][0] != size:
+                sys.exit(f"{path}:{n}: {cpu} given twice with different block sizes")
+            result.setdefault(cpu, (size, None, None, []))
             continue
         if cpu is None:
             sys.exit(f"{path}:{n}: a MASTER or SLAVE line must come first")

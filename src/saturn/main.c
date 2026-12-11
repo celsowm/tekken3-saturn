@@ -28,6 +28,15 @@
 #include "fight.h"
 #include "sim_profile.h"
 #include "frame_timeline.h"
+#if defined(T3_BENCH_PROBE)
+#include "bench_probe.h"
+#else
+enum { T3_BENCH_PROBE_PAGES=0 };
+#define t3_bench_probe_start() SAT_OK
+#define t3_bench_probe_zoom() ((void)0)
+#define t3_bench_probe_finish() SAT_OK
+#define t3_bench_probe_draw(hud,page) SAT_OK
+#endif
 #include "tick_clock.h"
 #if defined(T3_CAPTURE_INPUT_TAPE) || defined(T3_REPLAY_INPUT_TAPE)
 #include "input_tape.h"
@@ -345,7 +354,7 @@ static uint32_t g_keys[FACE_CAP];
 #else
 static uint32_t g_keys[FACE_CAP] T3_HOT_WRAM;
 #endif
-#if defined(T3_HIGH_SORT_KEYS)
+#if defined(T3_HIGH_SORT_KEYS) || defined(T3_HIGH_WORK_BUFFERS)
 static uint16_t g_order[FACE_CAP];
 #elif defined(T3_MIXED_OT_DIAGNOSTIC)
 static uint16_t g_order[FACE_CAP] __attribute__((section(".wram_l")));
@@ -1020,6 +1029,15 @@ static uint32_t g_ladder_field;
 /* The title's demonstration: both fighters are CPU, and any button or the end of the match goes back. */
 static uint8_t g_demo;
 static unsigned g_demo_ticks;
+#if defined(T3_BENCH)
+/* The bench disc (CMake T3_BENCH): the attract fight from tick BENCH_FROM to BENCH_TO is the same
+ * fight on every variant, so the fields it takes and the images drawn in them compare variants.
+ * State 0 waits, 1 measures, 2 shows the page and the clock stops. */
+enum { BENCH_FROM=600u, BENCH_TO=4200u, BENCH_ZOOM_AFTER=1000u, BENCH_PAGE_FIELDS=480u };
+static uint8_t g_bench_state,g_bench_zoomed;
+static uint32_t g_bench_field,g_bench_tick,g_bench_drop,g_bench_images;
+static uint32_t g_bench_fields,g_bench_ticks,g_bench_drops,g_bench_hz;
+#endif
 /* Practice: P2 is a dummy (or a second human), the match starts again by itself, START leaves. */
 #if defined(T3_BALL_PROGRAM)
 static const uint8_t g_practice=0;   /* BALL.BIN has no Practice: its code and data (about 42 KB) make room for the court, the ball and the HUD */
@@ -2375,7 +2393,70 @@ static sat_result_t overlay_reservation_selftest(void) {
 #endif
 
 
+#if defined(T3_BENCH)
+/* Called once per image after the diagnostics: opens the window, counts its images, closes it. */
+static void bench_update(void) {
+    if(!g_demo)return;
+    if(g_bench_state==0u) {
+        g_show_profiler=0;   /* measured without the report */
+        if(g_game.total_ticks<BENCH_FROM)return;
+        g_bench_state=1u;
+        g_bench_field=sat_field_count();
+        g_bench_tick=g_game.total_ticks;
+        g_bench_drop=g_tick_clock.discarded_fields;
+        g_bench_images=0;
+        SAT_PANIC_IF_ERROR(t3_bench_probe_start());   /* the samplers run through the window */
+        return;
+    }
+    if(g_bench_state!=1u)return;
+    ++g_bench_images;
+    if(!g_bench_zoomed && g_game.total_ticks-g_bench_tick>=BENCH_ZOOM_AFTER) {
+        t3_bench_probe_zoom();
+        g_bench_zoomed=1u;
+    }
+    if(g_game.total_ticks<BENCH_TO && !g_game.match_done)return;
+    g_bench_fields=sat_field_count()-g_bench_field;
+    g_bench_ticks=g_game.total_ticks-g_bench_tick;
+    g_bench_drops=g_tick_clock.discarded_fields-g_bench_drop;
+    g_bench_hz=sat_video_refresh_hz();
+    SAT_PANIC_IF_ERROR(t3_bench_probe_finish());   /* samplers off, then the memory costs */
+    g_bench_state=2u;
+    g_show_profiler=1u;   /* the page: draw_profiler */
+}
+
+static void draw_bench(void) {
+    enum { X=40,Y=28,ROW=14,PAGES=1+T3_BENCH_PROBE_PAGES };
+    /* The summary, then the probes' pages, 8 s each, in turn. */
+    const unsigned page=(sat_field_count()/BENCH_PAGE_FIELDS)%PAGES;
+    SAT_PANIC_IF_ERROR(sat_hud_value(&g_hud,"PAGINA ",page+1u,200,212));
+    SAT_PANIC_IF_ERROR(sat_hud_value(&g_hud,"DE ",PAGES,272,212));
+    if(page) {
+        SAT_PANIC_IF_ERROR(t3_bench_probe_draw(&g_hud,page-1u));
+        return;
+    }
+    const uint32_t fields=g_bench_fields?g_bench_fields:1u;
+    const struct {const char* label;uint32_t value;} rows[]={
+        {"IMG PER S x10 ",(g_bench_images*g_bench_hz*10u+fields/2u)/fields},
+        {"SPEED PCT ",(g_bench_ticks*g_bench_hz*100u+fields*30u)/(fields*60u)},
+        {"DROP PER MIN ",(g_bench_drops*g_bench_hz*60u+fields/2u)/fields},
+        {"IMAGES ",g_bench_images},{"FIELDS ",g_bench_fields},{"TICKS ",g_bench_ticks},
+        {"DROPS ",g_bench_drops},{"HZ ",g_bench_hz},
+        {"SLV ",g_t3_boot_slave_verified}};
+    SAT_PANIC_IF_ERROR(sat_hud_text(&g_hud,"BENCH " T3_BENCH,X,Y));
+    SAT_PANIC_IF_ERROR(sat_hud_text(&g_hud,T3_VERSION,X+176,Y));
+    for(unsigned i=0;i<sizeof rows/sizeof rows[0];++i)
+        SAT_PANIC_IF_ERROR(sat_hud_value(&g_hud,rows[i].label,rows[i].value,X,Y+ROW*(int)(i+2u)));
+    SAT_PANIC_IF_ERROR(sat_hud_text(&g_hud,PAGES>1?"FOTOGRAFE AS 4 PAGINAS":"FOTOGRAFE ESTA PAGINA",X,Y+ROW*12+4));
+}
+#endif
+
 static void draw_profiler(void) {
+#if defined(T3_BENCH)
+    if(g_bench_state==2u) {
+        draw_bench();
+        return;
+    }
+#endif
     /* Last completed diagnostic snapshot, never partial current-frame data. */
 #if defined(T3_FRAME_TIMELINE)
     /* Pages 1 and 2 (6 s each, in turn with the report): docs/FRAME_TIMELINE_CONSOLE.md. */
@@ -3050,8 +3131,10 @@ int main(void) {
         }
 #endif
 #if defined(T3_FIGHTER_PACKS) && !defined(T3_BOOT_FIGHTER_0)
+#if !defined(T3_BENCH)   /* the bench keeps its fight and then its page */
         if(g_demo && (pad0.pressed || pad1.pressed || g_game.match_done || ++g_demo_ticks>5400u))
             restart_program(PHASE_TITLE);
+#endif
         if((g_menu_flags&(ARG_TEAM|ARG_BALL))==ARG_TEAM && g_game.match_done && t3_move_probe_round_value(1)==9) {
 #if defined(T3_SLAVE_SIMULATION)
             SAT_PANIC_IF_ERROR(t3_move_probe_simulation_sync(1));
@@ -3176,6 +3259,9 @@ int main(void) {
         hz = sat_video_refresh_hz();
         ticks = t3_tick_clock_advance(&g_tick_clock,elapsed,hz,T3_HZ);
         if(g_practice && g_pmenu.open)ticks=0;
+#if defined(T3_BENCH)
+        if(g_bench_state==2u)ticks=0;   /* the page holds the last image */
+#endif
 #if defined(T3_RENDER_BENCH_TICK)
         if(g_game.total_ticks>=T3_RENDER_BENCH_TICK)ticks=0;
         else if(ticks>T3_RENDER_BENCH_TICK-g_game.total_ticks)
@@ -3402,6 +3488,9 @@ int main(void) {
             publish_diagnostics(work_started_ms, ticks, pads);
         }
         T3_PERF_ADD(diagnostics,diagnostics_started);
+#if defined(T3_BENCH)
+        bench_update();
+#endif
 #if defined(T3_EFFECT_RING)
         /* One record per effect image (an image with visible hit particles).
          * The commands and face counts are the ones just published. */

@@ -14,7 +14,14 @@ _Static_assert(sizeof(t3_psx_projected_part_t)==22u*sizeof(uint32_t),"pack proje
 _Static_assert(sizeof(t3_psx_part_t)==16u,"pack parts");
 _Static_assert(sizeof(t3_psx_camera_choice_t)==8u,"pack camera choices");
 _Static_assert(sizeof(t3_psx_camera_stream_t)==16u,"pack camera streams");
-_Static_assert((T3_ROSTER_STORE_BYTES&15u)==0u,"each actor's store starts aligned");
+#if defined(T3_BENCH_PROBE)
+/* The bench disc's probes need High WRAM: its attract pair fits a smaller store
+ * (pack_open checks), so each one gives up 1 KB. */
+#define STORE_BYTES (T3_ROSTER_STORE_BYTES-1024u)
+#else
+#define STORE_BYTES T3_ROSTER_STORE_BYTES
+#endif
+_Static_assert((STORE_BYTES&15u)==0u,"each actor's store starts aligned");
 
 typedef struct {
     sat_cdfs_file_t file;
@@ -24,7 +31,7 @@ typedef struct {
 
 /* The player and primary enemy/boss hot block and compact mesh stay in High
  * WRAM. Force's additional regular enemy uses a reserved Low WRAM arena tail. */
-static uint8_t g_store[2][T3_ROSTER_STORE_BYTES] __attribute__((aligned(16)));
+static uint8_t g_store[2][STORE_BYTES] __attribute__((aligned(16)));
 static uint8_t g_arena[T3_ROSTER_ARENA_BYTES] __attribute__((section(".wram_l"),aligned(16)));
 #if defined(T3_FORCE_PROGRAM)
 #define PACK_SLOTS 3u
@@ -116,7 +123,7 @@ static __attribute__((optimize("Os"))) sat_result_t open_pack_source(unsigned ac
        w[18]>T3_ROSTER_VOICES || w[24]>T3_ROSTER_PROJECTED_VERTICES ||
        w[19]<w[7]*T3_PACK_COMPACT_VERTEX_BYTES)return SAT_ERR_CAPACITY;
     const uint32_t compact=w[19]-w[7]*T3_PACK_COMPACT_VERTEX_BYTES;
-    if(hot+compact+16u>T3_ROSTER_STORE_BYTES)return SAT_ERR_CAPACITY;
+    if(hot+compact+16u>STORE_BYTES)return SAT_ERR_CAPACITY;
 #if defined(T3_FORCE_PROGRAM)
     if(actor==2u && hot+compact+16u+T3_FORCE_PACK_SCRATCH_BYTES>T3_ROSTER_STORE_BYTES)
         return SAT_ERR_CAPACITY;
@@ -301,10 +308,17 @@ sat_result_t t3_fighter_pack_read(unsigned actor,unsigned section,uint32_t at,vo
 }
 
 uint8_t* t3_fighter_pack_arena(void) {return g_arena;}
+#if defined(T3_BENCH_PROBE)
+static uint32_t g_bench_arena_used;
+void* t3_fighter_pack_bench_arena_tail(uint32_t* bytes) {
+    *bytes=g_bench_arena_used?arena_capacity()-g_bench_arena_used:0u;
+    return *bytes?g_arena+g_bench_arena_used:NULL;
+}
+#endif
 
 void* t3_fighter_pack_asset_storage(unsigned actor,uint32_t* capacity) {
     const uint32_t hot=(t3_fighter_pack_section_bytes(actor,T3_PACK_HOT)+15u)&~15u;
-    *capacity=T3_ROSTER_STORE_BYTES-hot;
+    *capacity=STORE_BYTES-hot;
 #if defined(T3_FORCE_PROGRAM)
     if(pack_index(actor)==2u)*capacity-=T3_FORCE_PACK_SCRATCH_BYTES;
 #endif
@@ -338,6 +352,9 @@ sat_result_t t3_fighter_packs_load_banks(void) {
 #if defined(T3_FORCE_PROGRAM)
     if(g_pack_count==3u)g_pack[2].bank=g_pack[1].bank;
     g_arena_live_bytes=at;g_arena_loaded=1;
+#endif
+#if defined(T3_BENCH_PROBE)
+    g_bench_arena_used=at;
 #endif
     return SAT_OK;
 }
