@@ -2494,6 +2494,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         # so 12.5 KB of the SDK's 16 KB reserve keep a 1.8 KB margin.
         target_link_options(tekken3_saturn PRIVATE -Wl,--defsym=__stack_reserve=0x3200)
     endif()
+    if(T3_SH2_KERNEL_VERIFY)
+        target_compile_definitions(tekken3_saturn PRIVATE T3_KERNEL_VERIFY_FUZZ=1)
+    endif()
     if(T3_LADDER_SELFTEST)
         target_compile_definitions(tekken3_saturn PRIVATE T3_LADDER_SELFTEST=1)
         target_compile_definitions(tekken3_menu PRIVATE T3_LADDER_SELFTEST_STAGE=${T3_LADDER_SELFTEST_STAGE})
@@ -2536,7 +2539,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         # Ball's Work RAM High has no room for the simulation profile's instrumentation.
         get_target_property(_t3_ball_lib_defs tekken3_fight_ball COMPILE_DEFINITIONS)
         if(_t3_ball_lib_defs)
-            list(FILTER _t3_ball_lib_defs EXCLUDE REGEX "^T3_(SIM_PROFILE|POSE_HELPER_VERIFY|BENCH_KERNELS)")
+            # Nor for the kernel checks: the main program's verify build runs them (Ball runs the same kernels).
+            list(FILTER _t3_ball_lib_defs EXCLUDE REGEX "^T3_(SIM_PROFILE|POSE_HELPER_VERIFY|BENCH_KERNELS|SH2_KERNEL_VERIFY)")
             set_property(TARGET tekken3_fight_ball PROPERTY COMPILE_DEFINITIONS ${_t3_ball_lib_defs})
         endif()
         get_target_property(_t3_ball_sources tekken3_saturn SOURCES)
@@ -2559,6 +2563,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
             list(TRANSFORM _t3_ball_sources REPLACE "^${_t3_sfx_gen}/t3_local_sfx\\.h$" "${_t3_ball_sfx_gen}/t3_local_sfx.h")
         endif()
         list(REMOVE_ITEM _t3_ball_sources src/saturn/pose_helper.c)
+        # The boot fuzz runs in the main program; Ball keeps the per-call checks.
+        list(REMOVE_ITEM _t3_ball_sources src/saturn/kernel_verify.c)
         add_executable(tekken3_ball ${_t3_ball_sources} src/saturn/ball_render.c src/saturn/ball_hud_art.c "${T3_LOCAL_BALL_DATA}")
         foreach(_t3_prop COMPILE_DEFINITIONS COMPILE_OPTIONS INCLUDE_DIRECTORIES LINK_LIBRARIES LINK_OPTIONS)
             get_target_property(_t3_value tekken3_saturn ${_t3_prop})
@@ -2568,6 +2574,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         endforeach()
         get_target_property(_t3_ball_defs tekken3_ball COMPILE_DEFINITIONS)
         list(REMOVE_ITEM _t3_ball_defs T3_REPLAY_INPUT_TAPE=1 T3_OGRE_SCENE=1)   # the Ogre scene is the arcade's
+        list(REMOVE_ITEM _t3_ball_defs T3_KERNEL_VERIFY_FUZZ=1)
         list(REMOVE_ITEM _t3_ball_defs T3_FRAME_TIMELINE=1 T3_PC_SAMPLE=1)   # the timeline measures the versus fight only
         list(FILTER _t3_ball_defs EXCLUDE REGEX "^T3_SIM_PROFILE")
         # Ball's Work RAM High has no room for the base skeleton cache.
@@ -2755,9 +2762,10 @@ else()
     if(NOT T3_SATURN_MATH_INCLUDE_DIR)
         message(FATAL_ERROR "Set T3_SATURN_MATH_INCLUDE_DIR to the LibSaturn include directory (standalone integer math; no target toolchain needed).")
     endif()
-    target_include_directories(tekken3_fight PRIVATE "${T3_SATURN_MATH_INCLUDE_DIR}")
+    # PUBLIC: psx_pose.h uses LibSaturn's GTE matrix (saturn/gte.h).
+    target_include_directories(tekken3_fight PUBLIC "${T3_SATURN_MATH_INCLUDE_DIR}")
     target_compile_definitions(tekken3_fight PUBLIC T3_PSX_BALL=1)   # the host's tests exercise the ball's hooks
-    target_include_directories(tekken3_fight_force PRIVATE "${T3_SATURN_MATH_INCLUDE_DIR}")
+    target_include_directories(tekken3_fight_force PUBLIC "${T3_SATURN_MATH_INCLUDE_DIR}")
     # Explicit local-only replay against private generated assets. Public CI
     # leaves this empty and neither compiles nor downloads retail data.
     set(T3_PRIVATE_REPLAY_ASSET_DIR "" CACHE PATH "Configured private Saturn build used by the native match replay evaluator")

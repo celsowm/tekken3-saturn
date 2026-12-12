@@ -139,10 +139,8 @@ const uint32_t t3_psx_bits[32]={T3_BITS4(0),T3_BITS4(4),T3_BITS4(8),T3_BITS4(12)
 #undef T3_BITS4
 
 #if defined(__sh__)
-/* psx_pose_sh2.s: the same product (out is neither a nor b) and the parts
- * loop of compose for a table whose topology was checked. */
-void t3_psx_mul_rot_sh2(const t3_psx_matrix_t* a,const t3_psx_matrix_t* b,
-                        t3_psx_matrix_t* out);
+/* psx_pose_sh2.s: the parts loop of compose for a table whose topology was
+ * checked. The rotation product is LibSaturn's (saturn/gte.h). */
 int32_t t3_psx_compose_parts_sh2(const t3_psx_part_t parts[T3_PSX_DRAW_PARTS],
     const t3_psx_matrix_t slots[T3_PSX_ROTATION_SLOTS],uint32_t valid_slots,
     const t3_psx_joint_t* root,t3_psx_joint_t result[T3_PSX_DRAW_PARTS]);
@@ -154,58 +152,24 @@ int32_t t3_psx_compose_parts_sh2(const t3_psx_part_t parts[T3_PSX_DRAW_PARTS],
 #define T3_COMPOSE_C 1
 #endif
 #if !defined(__sh__) || defined(T3_COMPOSE_C)
-static int small_entries(const t3_psx_matrix_t* m) {
-    const int16_t* v=&m->m[0][0];
-    uint32_t outside=0u;
-    /* v+16384 leaves 0..32767 only for v in -16384..16383. */
-    for(unsigned k=0;k<9u;++k)outside|=(uint32_t)(v[k]+16384)&~32767u;
-    return outside==0u;
-}
 /* The definition: r is neither a nor b. */
 static T3_REFERENCE void mul_rot_c(const t3_psx_matrix_t* a,const t3_psx_matrix_t* b,
                       t3_psx_matrix_t* r) {
-    unsigned i,j;
-    if(small_entries(a) && small_entries(b)) {
-        /* |entry| <= 16384: three products sum within 32 bits. */
-        for(j=0;j<3u;++j)
-            for(i=0;i<3u;++i)
-                r->m[i][j]=sat16(t3_psx_floor12(a->m[i][0]*b->m[0][j]+
-                    a->m[i][1]*b->m[1][j]+a->m[i][2]*b->m[2][j]));
-        return;
-    }
-    /* Each 16x16 product fits 32 bits. floor(sum/4096) is the sum of each
-     * product's floor plus the carry of their low 12 bits, so the SH-2 needs
-     * no 64-bit arithmetic for the same result. */
-    for(j=0;j<3u;++j)
-        for(i=0;i<3u;++i) {
-            const int32_t p0=(int32_t)a->m[i][0]*b->m[0][j];
-            const int32_t p1=(int32_t)a->m[i][1]*b->m[1][j];
-            const int32_t p2=(int32_t)a->m[i][2]*b->m[2][j];
-            r->m[i][j]=sat16(sat_floor_shift_i32(p0,12u)+sat_floor_shift_i32(p1,12u)+sat_floor_shift_i32(p2,12u)+
-                (int32_t)((uint32_t)((p0&4095)+(p1&4095)+(p2&4095))>>12));
-        }
+    sat_gte_mul_rot_c(a,b,r);
 }
 #endif
 int t3_psx_mul_rot(const t3_psx_matrix_t* a,const t3_psx_matrix_t* b,
                    t3_psx_matrix_t* out) {
-    t3_psx_matrix_t temporary;
     if(!a || !b || !out)return 0;
-#if defined(__sh__)
-    t3_psx_matrix_t* const r=(out==a || out==b)?&temporary:out;
-    t3_psx_mul_rot_sh2(a,b,r);
 #if defined(T3_SH2_KERNEL_VERIFY)
-    {
-        t3_psx_matrix_t reference;
-        mul_rot_c(a,b,&reference);
-        ++t3_sh2_kernel_verify[T3_SH2_VERIFY_MUL_CALLS];
-        if(bytes_differ(&reference,r,sizeof reference))
-            ++t3_sh2_kernel_verify[T3_SH2_VERIFY_MUL_DIFFS];
-    }
-#endif
-    if(r!=out)t3_psx_matrix_copy(out,r);
+    t3_psx_matrix_t reference;
+    mul_rot_c(a,b,&reference);
+    sat_gte_mul_rot(a,b,out);
+    ++t3_sh2_kernel_verify[T3_SH2_VERIFY_MUL_CALLS];
+    if(bytes_differ(&reference,out,sizeof reference))
+        ++t3_sh2_kernel_verify[T3_SH2_VERIFY_MUL_DIFFS];
 #else
-    mul_rot_c(a,b,&temporary);
-    t3_psx_matrix_copy(out,&temporary);
+    sat_gte_mul_rot(a,b,out);
 #endif
     return 1;
 }

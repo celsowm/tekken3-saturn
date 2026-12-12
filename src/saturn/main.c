@@ -158,7 +158,7 @@ _Static_assert(T3_CLIP_COUNT==1,"Slave simulation currently requires the origina
 #include "stage_vdp2.h"
 #if defined(T3_VS_SCREEN)
 #include "vs_screen.h"
-#if defined(T3_SH2_KERNEL_VERIFY)
+#if defined(T3_KERNEL_VERIFY_FUZZ)
 #include "kernel_verify.h"
 #endif
 #endif
@@ -3001,7 +3001,7 @@ int main(void) {
     SAT_PANIC_IF_ERROR(t3_stage_vdp2_init());
 #endif
 #endif
-#if defined(T3_SH2_KERNEL_VERIFY)
+#if defined(T3_KERNEL_VERIFY_FUZZ)
     t3_kernel_verify_fuzz();
 #endif
     loading_frame(BOOT_READY, "READY");

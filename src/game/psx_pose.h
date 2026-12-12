@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <saturn/gte.h>
 #include "psx_motion.h"
 #include "psx_collision.h"
 
@@ -19,9 +20,8 @@ typedef struct {
     const uint8_t* data;
     size_t size;
 } t3_psx_trig_t;
-typedef struct {
-    int16_t m[3][3];  /* 4.12 PS1 rotation, row-major */
-} t3_psx_matrix_t;
+/* 4.12 PS1 rotation, row-major: LibSaturn's GTE matrix (saturn/gte.h). */
+typedef sat_gte_matrix_t t3_psx_matrix_t;
 /* Struct assignment of this 2-aligned, 18-byte type is a memcpy call on the
  * SH-2; nine halfword moves are several times cheaper. */
 static inline void t3_psx_matrix_copy(t3_psx_matrix_t* out,const t3_psx_matrix_t* in) {

@@ -1,59 +1,11 @@
-/* The SH-2 routines of psx_pose.c: the rotation product and the parts loop of compose. The C in
- * psx_pose.c is the definition (the host builds and tests it); on the SH-2 it checks the
- * arguments and calls these, and T3_SH2_KERNEL_VERIFY runs both and counts any difference.
- *
- * Rotation product: r[i][j] = sat16(floor(sum_k a[i][k]*b[k][j] / 4096)), the GTE's MVMVA with
- * sf=1 lm=0. MAC.W with S clear keeps the exact 64-bit sum. b's column j is read in place at a
- * stride of 6 bytes (one add #4 after each post-incremented mac.w), so b is not transposed.
- *   A sum s fits when MACH is the sign of MACL and s + 2^27 < 2^28; then s<<4 holds floor(s/4096)
- *   in its high half, which swap.w moves down and mov.w stores. Otherwise the result is 0x7FFF,
- *   or 0x8000 when MACH is negative (the saturation is out of line).
+/* The SH-2 routines of psx_pose.c: the parts loop of compose and FK. The C in psx_pose.c is the
+ * definition (the host builds and tests it); on the SH-2 it checks the arguments and calls these,
+ * and T3_SH2_KERNEL_VERIFY runs both and counts any difference. The rotation product is
+ * LibSaturn's sat_gte_mul_rot_sh2 (saturn/gte.h), which touches only r0 to r7 and MAC.
  *
  * place: origin_k = parent.origin_k + floor(sum_j parent.rot[k][j]*offset_j / 4096), each held
  * to +-T3_PSX_UNIT_LIMIT or the whole compose fails. MAC.L needs 32-bit operands, so the
  * parent's rows are widened once into 36 bytes of stack; the offset is read in the part table. */
-
-/* Internal: r3 a   r4 b   r5 out   r6 0x08000000   r7 0xF0000000.
- * Leaves r3 = a+18 and r4 = b; uses r0 r1 r2 and MAC. Returns with rts. */
-	.macro DOT off,ra,rb
-	clrmac
-	mac.w @r3+,@r4+
-	add #4,r4
-	mac.w @r3+,@r4+
-	add #4,r4
-	mac.w @r3+,@r4+
-	.if \ra
-	add #\ra,r3
-	.endif
-	add #\rb,r4
-	sts mach,r1
-	sts macl,r0
-	mov r0,r2
-	shll r2
-	subc r2,r2
-	cmp/eq r1,r2
-	bf .Lsat\off
-	mov r0,r2
-	add r6,r2
-	tst r7,r2
-	bf .Lsat\off
-	shll2 r0
-	shll2 r0
-	swap.w r0,r0
-.Lput\off:
-	mov.w r0,@(\off,r5)
-	.endm
-
-	.macro SAT off
-.Lsat\off:
-	shll r1
-	movt r0
-	mov #-1,r2
-	shlr16 r2
-	shlr r2
-	bra .Lput\off
-	add r2,r0
-	.endm
 
 /* One row of place: k is the row, r1 walks the widened rows, r2 the offset, r3 parent.origin,
  * r6 the limit and r7 twice the limit, r12 the result joint. */
@@ -89,7 +41,7 @@
  * Registers through the loop:
  *   r8 the part   r9 slots   r10 valid_slots   r11 root   r12 the part's result joint
  *   r13 the mask so far   r14 the part's bit
- * Stack: @(0..32) the parent's widened rows   @(36) result */
+ * Stack: @(0..32) the parent's widened rows   @(36) result   @(40) the parent */
 	.section .text.t3_psx_compose_parts_sh2,"ax",@progbits
 	.align 2
 	.global _t3_psx_compose_parts_sh2
@@ -104,7 +56,7 @@ _t3_psx_compose_parts_sh2:
 	mov.l r14,@-r15
 	sts.l pr,@-r15
 	mov.l @(32,r15),r12
-	add #-40,r15
+	add #-44,r15
 	mov.l r12,@(36,r15)
 	mov r4,r8
 	mov r5,r9
@@ -142,13 +94,16 @@ _t3_psx_compose_parts_sh2:
 	mov.l @(36,r15),r3
 	add r0,r3
 .Lparent:
-	mov.l .LK,r6
-	mov.l .LM,r7
-	bsr .Lmul
-	mov r12,r5
+	/* sat_gte_mul_rot_sh2(parent rotation, slot, result rotation) */
+	mov.l r3,@(40,r15)
+	mov r4,r5
+	mov r3,r4
+	mov.l .Lmul_rot,r0
+	jsr @r0
+	mov r12,r6
+	mov.l @(40,r15),r3
 	mov #0,r0
 	mov.w r0,@(18,r12)
-	add #-18,r3
 	mov.w @r3+,r0
 	mov.l r0,@(0,r15)
 	mov.w @r3+,r0
@@ -182,11 +137,14 @@ _t3_psx_compose_parts_sh2:
 	add #32,r12
 	mov.l .Llast,r0
 	cmp/eq r0,r14
-	bf/s .Lpart
+	bt .Ldone
+	/* The loop is past bf's 256 bytes since the product became a call. */
+	bra .Lpart
 	shll r14
+.Ldone:
 	mov r13,r0
 .Lreturn:
-	add #40,r15
+	add #44,r15
 	lds.l @r15+,pr
 	mov.l @r15+,r14
 	mov.l @r15+,r13
@@ -200,45 +158,11 @@ _t3_psx_compose_parts_sh2:
 	bra .Lreturn
 	mov #-1,r0
 
-	/* bf reaches 256 bytes: the first five saturate before the entry, the rest after rts. */
-	SAT 0
-	SAT 2
-	SAT 4
-	SAT 6
-	SAT 8
-/* void t3_psx_mul_rot_sh2(const t3_psx_matrix_t* a, const t3_psx_matrix_t* b,
- *     t3_psx_matrix_t* out)   out must not be a or b (the C wrapper takes care of that). */
-	.global _t3_psx_mul_rot_sh2
-	.type _t3_psx_mul_rot_sh2,@function
-_t3_psx_mul_rot_sh2:
-	mov r4,r3
-	mov r5,r4
-	mov r6,r5
-	mov.l .LK,r6
-	mov.l .LM,r7
-.Lmul:
-	DOT 0,-6,-12
-	DOT 2,-6,-12
-	DOT 4,0,-18
-	DOT 6,-6,-12
-	DOT 8,-6,-12
-	DOT 10,0,-18
-	DOT 12,-6,-12
-	DOT 14,-6,-12
-	DOT 16,0,-18
-	rts
-	nop
-	SAT 10
-	SAT 12
-	SAT 14
-	SAT 16
 	.align 2
 .Lbits:
 	.long _t3_psx_bits
-.LK:
-	.long 0x08000000
-.LM:
-	.long 0xF0000000
+.Lmul_rot:
+	.long _sat_gte_mul_rot_sh2
 .Llimit:
 	.long 1000000
 .Llimit2:
