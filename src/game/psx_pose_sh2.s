@@ -246,3 +246,104 @@ _t3_psx_mul_rot_sh2:
 .Llast:
 	.long 0x00200000
 	.size _t3_psx_compose_parts_sh2,.-_t3_psx_compose_parts_sh2
+
+/* FK: ten Euler matrices, t3_psx_euler_matrix of psx_pose.c in the same GTE order. The caller
+ * has checked that every entry of the trig table is within +-4096 (unit_trig in psx_pose.c), so
+ * no product saturates: |a*b| <= 2^24 and each floor(a*b/4096) is again within +-4096. Then
+ * gpf(a,b) is muls.w and bits 12..27 of the product (shll2 twice, swap.w), and only the low 16
+ * bits of every value matter: muls.w reads them, and the wrapped sums are stored as halfwords.
+ * The table is little-endian at an even address: mov.w and swap.b. */
+	.macro GPF a,b,t
+	muls.w \a,\b
+	sts macl,\t
+	shll2 \t
+	shll2 \t
+	swap.w \t,\t
+	.endm
+/* One angle: r0 = ((angle & 0xFFFF) >> 4) << 1 = (angle >> 3) & 0x1FFE; sine at data, cosine
+ * at data + 0x800. */
+	.macro ANGLE s,c
+	mov.w @r8+,r0
+	extu.w r0,r0
+	shlr2 r0
+	shlr2 r0
+	add r0,r0
+	mov.w @(r0,r9),\s
+	mov.w @(r0,r13),\c
+	swap.b \s,\s
+	swap.b \c,\c
+	.endm
+
+/* void t3_psx_pose_fk_sh2(const int16_t pose[49], const uint8_t* trig_data,
+ *     t3_psx_matrix_t out[18])   Writes slots 0 1 11 2 3 7 6 10 14 17 from channels 19..48.
+ * r8 the channel   r9 trig   r13 trig+0x800   r10 out   r11 the slot offsets   r12 the count
+ * r14 the matrix   r1 sx  r2 cx  r3 sy  r4 cy  r5 sz  r6 cz */
+	.section .text.t3_psx_pose_fk_sh2,"ax",@progbits
+	.align 2
+	.global _t3_psx_pose_fk_sh2
+	.type _t3_psx_pose_fk_sh2,@function
+_t3_psx_pose_fk_sh2:
+	mov.l r8,@-r15
+	mov.l r9,@-r15
+	mov.l r10,@-r15
+	mov.l r11,@-r15
+	mov.l r12,@-r15
+	mov.l r13,@-r15
+	mov.l r14,@-r15
+	mov r4,r8
+	add #38,r8
+	mov r5,r9
+	mov #8,r13
+	shll8 r13
+	add r5,r13
+	mov r6,r10
+	mov.l .Lfk_slots,r11
+	mov #10,r12
+.Lfk_matrix:
+	mov.w @r11+,r14
+	ANGLE r1,r2
+	ANGLE r3,r4
+	ANGLE r5,r6
+	add r10,r14
+	GPF r4,r2,r0
+	mov.w r0,@(16,r14)	/* m22 = c3 = gpf(cy,cx) */
+	GPF r4,r6,r0
+	mov.w r0,@(0,r14)	/* m00 = c1 = gpf(cy,cz) */
+	GPF r4,r5,r0
+	mov.w r0,@(6,r14)	/* m10 = c2 = gpf(cy,sz) */
+	GPF r1,r4,r0
+	mov.w r0,@(14,r14)	/* m21 = a3 = gpf(sx,cy) */
+	neg r3,r0
+	mov.w r0,@(12,r14)	/* m20 = -sy */
+	GPF r1,r6,r4		/* a1 = gpf(sx,cz) */
+	GPF r2,r5,r7		/* cxsz = gpf(cx,sz) */
+	GPF r7,r3,r0
+	sub r4,r0
+	mov.w r0,@(10,r14)	/* m12 = floor(cxsz*sy/4096) - a1 */
+	GPF r3,r4,r0
+	sub r7,r0
+	mov.w r0,@(2,r14)	/* m01 = gpf(sy,a1) - cxsz */
+	GPF r1,r5,r4		/* a2 = gpf(sx,sz) */
+	GPF r2,r6,r7		/* cxcz = gpf(cx,cz) */
+	GPF r3,r4,r0
+	add r7,r0
+	mov.w r0,@(8,r14)	/* m11 = cxcz + gpf(sy,a2) */
+	GPF r3,r7,r0
+	add r4,r0
+	dt r12
+	bf/s .Lfk_matrix
+	mov.w r0,@(4,r14)	/* m02 = a2 + gpf(sy,cxcz) */
+	mov.l @r15+,r14
+	mov.l @r15+,r13
+	mov.l @r15+,r12
+	mov.l @r15+,r11
+	mov.l @r15+,r10
+	mov.l @r15+,r9
+	rts
+	mov.l @r15+,r8
+	.align 2
+.Lfk_slots:
+	.long .Lfk_offsets
+.Lfk_offsets:	/* slot * 18 for slots 0 1 11 2 3 7 6 10 14 17 */
+	.short 0,18,198,36,54,126,108,180,252,306
+	.size _t3_psx_pose_fk_sh2,.-_t3_psx_pose_fk_sh2

@@ -4,6 +4,7 @@
  * arbitrary part trees) before the game starts. A probe dumps the counters. */
 #include "kernel_verify.h"
 #include "psx_pose.h"
+#include "t3_local_divmot.h"
 
 #if defined(T3_SH2_KERNEL_VERIFY)
 static uint32_t g_state=0x2545F491u;
@@ -30,6 +31,11 @@ static int32_t coordinate(void) {
     case 1u: return (int32_t)((r>>8)%2000001u)-T3_PSX_UNIT_LIMIT;
     default: return (int32_t)((r>>8)%4001u)-2000;
     }
+}
+static int16_t angle(void) {
+    static const uint16_t edge[8]={0u,0x8000u,0x7FFFu,0xFFFFu,0x0400u,0x0C00u,0x0007u,0xFFF8u};
+    const uint32_t r=next();
+    return (int16_t)((r&3u)?r>>16:edge[(r>>2)&7u]);
 }
 void t3_kernel_verify_fuzz(void) {
     /* On the boot stack: neither Work RAM has room for static buffers. */
@@ -60,6 +66,16 @@ void t3_kernel_verify_fuzz(void) {
         root.origin=(t3_vec3i_t){coordinate(),coordinate(),coordinate()};
         t3_psx_pose_topology_reset();
         (void)t3_psx_compose_parts(parts,slots,(next()&1u)?0x3FFFFu:next()&0x3FFFFu,&root,out,&mask);
+    }
+    /* FK over the game's own trig table (the kernel's precondition) and any angles. */
+    {
+        const t3_psx_trig_t trig={t3_local_trig_blob,T3_LOCAL_TRIG_BYTES};
+        int16_t pose[T3_PSX_POSE_CHANNELS];
+        for(uint32_t n=0;n<T3_KERNEL_VERIFY_FKS;++n) {
+            uint32_t mask=0u;
+            for(unsigned i=0;i<T3_PSX_POSE_CHANNELS;++i)pose[i]=angle();
+            (void)t3_psx_pose_fk(pose,&trig,slots,&mask);
+        }
     }
 }
 #endif

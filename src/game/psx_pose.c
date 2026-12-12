@@ -4,7 +4,26 @@
 #include <saturn/int_math.h>
 #include <stdint.h>
 
+#if defined(T3_SH2_KERNEL_VERIFY)
+volatile uint32_t t3_sh2_kernel_verify[T3_SH2_VERIFY_COUNTERS];
+/* The runtime has no memcmp. */
+static int bytes_differ(const void* a,const void* b,size_t n) {
+    const uint8_t* x=a;const uint8_t* y=b;
+    while(n--)if(*x++!=*y++)return 1;
+    return 0;
+}
+#endif
+/* On the SH-2 the C definitions of the assembly kernels only serve the
+ * verify build, which has no room for them at -O3. */
+#if defined(__sh__) && defined(T3_SH2_KERNEL_VERIFY)
+#define T3_REFERENCE __attribute__((optimize("Os"),noinline))
+#else
+#define T3_REFERENCE
+#endif
+
 static const uint8_t k_slots[10]={0u,1u,11u,2u,3u,7u,6u,10u,14u,17u};
+/* The mask of k_slots. */
+#define T3_PSX_FK_SLOTS UINT32_C(0x24CCF)
 /* The other rotation slots, which FK leaves zero. */
 static const uint8_t k_zero_slots[8]={4u,5u,8u,9u,12u,13u,15u,16u};
 
@@ -54,23 +73,57 @@ int t3_psx_euler_matrix(int16_t x,int16_t y,int16_t z,
     out->m[2][2]=c3;
     return 1;
 }
+static T3_REFERENCE void fk_c(const int16_t pose[T3_PSX_POSE_CHANNELS],
+                 const t3_psx_trig_t* table,t3_psx_matrix_t out[T3_PSX_ROTATION_SLOTS]) {
+    for(unsigned i=0;i<10u;++i) {
+        unsigned ch=19u+3u*i;
+        t3_psx_euler_matrix(pose[ch],pose[ch+1u],pose[ch+2u],table,&out[k_slots[i]]);
+    }
+}
+#if defined(__sh__)
+/* psx_pose_sh2.s: the ten matrices of fk_c for a table whose entries are all
+ * within +-4096, where no GTE product saturates. */
+void t3_psx_pose_fk_sh2(const int16_t pose[T3_PSX_POSE_CHANNELS],const uint8_t* trig_data,
+                        t3_psx_matrix_t out[T3_PSX_ROTATION_SLOTS]);
+/* The last table found to hold only unit entries; checked once per table. */
+static const uint8_t* g_unit_trig;
+static int unit_trig(const t3_psx_trig_t* table) {
+    if(table->data==g_unit_trig)return 1;
+    for(size_t k=0;k<T3_PSX_TRIG_BYTES;k+=2u) {
+        const int32_t v=t3_psx_le16(table->data+k);
+        if(v>4096 || v< -4096)return 0;
+    }
+    g_unit_trig=table->data;
+    return 1;
+}
+#endif
 int T3_SIM_IMPL(t3_psx_pose_fk)(const int16_t pose[T3_PSX_POSE_CHANNELS],
                    const t3_psx_trig_t* table,
                    t3_psx_matrix_t out[T3_PSX_ROTATION_SLOTS],
                    uint32_t* valid_slots) {
     static const t3_psx_matrix_t zero;
-    uint32_t mask=0u;
     unsigned i;
     if (!pose || !valid_table(table) || !out || !valid_slots) return 0;
     /* Nothing fails past the checks above, so the matrices go straight to out
      * (Work RAM is write-through: no zero-fill and copy of a private array). */
-    for(i=0;i<10u;++i) {
-        unsigned ch=19u+3u*i;
-        t3_psx_euler_matrix(pose[ch],pose[ch+1u],pose[ch+2u],table,&out[k_slots[i]]);
-        mask|=t3_psx_bit(k_slots[i]);
-    }
+#if defined(__sh__)
+    if(unit_trig(table)) {
+        t3_psx_pose_fk_sh2(pose,table->data,out);
+#if defined(T3_SH2_KERNEL_VERIFY)
+        t3_psx_matrix_t reference[T3_PSX_ROTATION_SLOTS];
+        fk_c(pose,table,reference);
+        ++t3_sh2_kernel_verify[T3_SH2_VERIFY_FK_CALLS];
+        for(i=0;i<10u;++i)
+            if(bytes_differ(&reference[k_slots[i]],&out[k_slots[i]],sizeof reference[0])) {
+                ++t3_sh2_kernel_verify[T3_SH2_VERIFY_FK_DIFFS];
+                break;
+            }
+#endif
+    } else
+#endif
+    fk_c(pose,table,out);
     for(i=0;i<8u;++i)t3_psx_matrix_copy(&out[k_zero_slots[i]],&zero);
-    *valid_slots=mask;
+    *valid_slots=T3_PSX_FK_SLOTS;
     return 1;
 }
 T3_SIM_WRAP(int,t3_psx_pose_fk,T3_SIM_FK,
@@ -94,22 +147,7 @@ int32_t t3_psx_compose_parts_sh2(const t3_psx_part_t parts[T3_PSX_DRAW_PARTS],
     const t3_psx_matrix_t slots[T3_PSX_ROTATION_SLOTS],uint32_t valid_slots,
     const t3_psx_joint_t* root,t3_psx_joint_t result[T3_PSX_DRAW_PARTS]);
 #endif
-#if defined(T3_SH2_KERNEL_VERIFY)
-volatile uint32_t t3_sh2_kernel_verify[T3_SH2_VERIFY_COUNTERS];
-/* The runtime has no memcmp. */
-static int bytes_differ(const void* a,const void* b,size_t n) {
-    const uint8_t* x=a;const uint8_t* y=b;
-    while(n--)if(*x++!=*y++)return 1;
-    return 0;
-}
-#endif
-/* On the SH-2 the C definitions below only serve the verify build, which
- * has no room for them at -O3. */
-#if defined(__sh__) && defined(T3_SH2_KERNEL_VERIFY)
-#define T3_REFERENCE __attribute__((optimize("Os"),noinline))
-#else
-#define T3_REFERENCE
-#endif
+
 /* Where the C loop of compose is built: the host, a build without the
  * topology fast path, and the verify build's reference. */
 #if !defined(__sh__) || !defined(T3_POSE_TOPOLOGY_FAST) || defined(T3_SH2_KERNEL_VERIFY)
