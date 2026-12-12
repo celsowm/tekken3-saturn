@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: celsowm/libsaturn
-          ref: a198f9274b24a903ff19bafa36263febce4a06da
+          ref: ce4b9e468d87d4b62643b098f0ecb1b0e009cb1d
           path: .external/libsaturn
           persist-credentials: false
       - name: Install Python test dependencies
@@ -77,7 +77,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: celsowm/libsaturn
-          ref: a198f9274b24a903ff19bafa36263febce4a06da
+          ref: ce4b9e468d87d4b62643b098f0ecb1b0e009cb1d
           path: .external/libsaturn
           persist-credentials: false
       - uses: actions/setup-python@v5
