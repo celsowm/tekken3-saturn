@@ -3,6 +3,20 @@
 Real Saturns show speed and music faults that emulators do not; see
 [REAL_HARDWARE.md](REAL_HARDWARE.md).
 
+## V0.7-RC1: pause menu, GAME OPTION, the original font on the option pages
+
+Release candidate for the SAROO, not posted. Changes since V0.6.1: the fight's pause menu (START: CANCEL, COMMAND, RESET;
+`pause_menu.{h,c}`, `docs/PAUSE_MENU.md`); the GAME OPTION page with its nine settings, saved in the internal backup and sent
+to each fight in two boot-argument bytes (`game_options.{h,c}`, `docs/GAME_OPTION.md`), of which DIFFICULTY, FIGHT COUNT, ROUND
+TIME (with INFINITY), GUARD DAMAGE, SELECT CURSOR HOLD, CHARACTER CHANGE AT CONTINUE and BGM SILENT act in the fight; and the
+option pages drawn in the original font, letter by letter (`scripts/pack_menu_art.py`). QUICK SELECT, BGM ARCADE, SPEAKER OUT MONO
+and KEY CONFIGURATION are saved or absent; the release notes say so.
+
+Checks: host `ctest` 136/136; the shipping disc (`tekken3_saturn_mixed_disc`, release configuration, no test flags) links all
+programs; `play_mednafen`'s feature check is empty; Ymir boots it to the title and shows `V0.7-RC1 MADE USING celsowm/libsaturn` on
+the VS screen. The options path and the ROUND TIME change were checked on Ymir (`scripts/game_option_check.py`). Not run on a SAROO
+yet: the RC1 zip (`build/itch-v0.7-rc1.zip`, 609,381,752 bytes) is for the card.
+
 ## V0.6: arcade complete, Team Battle
 
 The arcade work since V0.5.1 (`cd444e1..f509355`, detail in [ARCADE_MODE.md](ARCADE_MODE.md)): the Ogre scene and its music, the burnt-in

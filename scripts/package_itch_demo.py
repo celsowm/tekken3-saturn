@@ -18,6 +18,12 @@ BIOS, or use a Saturn disc loader. Keep tekken3.bin next to tekken3.cue. A BIOS 
 emulator are not included.
 
 WHAT IS NEW IN {version}
+- PAUSE MENU: START during a round opens CANCEL, COMMAND (the move list) and RESET (back to the title).
+- GAME OPTION (from OPTION MODE): DIFFICULTY LEVEL, FIGHT COUNT (1 to 5 rounds to win), ROUND TIME (20 to 60
+  seconds, or INFINITY), CHARACTER CHANGE AT CONTINUE, GUARD DAMAGE, SELECT CURSOR HOLD, BGM SELECT (SILENT
+  turns the music off). The settings are kept in the Saturn's internal memory.
+- Not in this release yet: QUICK SELECT, BGM ARCADE, SPEAKER OUT MONO, KEY CONFIGURATION, and the RECORDS,
+  MEMORY CARD and DISPLAY ADJUST pages.
 - ARCADE MODE COMPLETE: the Ogre scene before True Ogre (with its music), the ending
   captions, the ranking screen after the ending (name entry, page headers, the turning
   stage), and the unlock progression: clear the arcade to open the hidden fighters, Gon
