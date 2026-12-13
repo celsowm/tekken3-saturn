@@ -31,7 +31,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: celsowm/libsaturn
-          ref: 91ad326c
+          ref: 75aec8bf
           path: .external/libsaturn
           persist-credentials: false
 
