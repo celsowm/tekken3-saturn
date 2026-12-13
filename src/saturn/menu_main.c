@@ -788,7 +788,6 @@ menu:;
                 /* GAME OPTION: the nine settings. Up and down move, left and right (or A, X) change the value;
                  * B or Start goes back to OPTION MODE, and the settings are kept when they changed. */
                 const unsigned press=pads.pad[0].pressed;
-                rect(0,0,SCREEN_W,SCREEN_H,CODE_BLACK);
                 option_pic("GAME OPTION",MENU_BG_W/2,66);
                 for(unsigned item=0;item<T3_OPT_ITEMS;++item) {
                     const int y=GAME_FIRST_Y+(int)item*GAME_PITCH;
@@ -811,6 +810,7 @@ menu:;
                     t3_game_options_pack(&g_options,after);
                     if(after[0]!=game_before[0] || after[1]!=game_before[1])
                         (void)t3_options_save_store(&g_options,g_save_workspace,sizeof g_save_workspace);
+                    backdrop_show(1);
                     option=1;
                     idle=0;
                 }
@@ -834,6 +834,7 @@ menu:;
                     option=2;
                     game_row=0;
                     t3_game_options_pack(&g_options,game_before);
+                    backdrop_show(0);   /* the back colour is the page; a full-screen rectangle took VDP1 time */
                 } else if(press&SAT_PAD_START) {
                     option=0;
                     idle=0;
