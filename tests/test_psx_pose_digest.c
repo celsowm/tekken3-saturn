@@ -7,7 +7,7 @@
 #include <string.h>
 
 static unsigned long long g_hash=1469598103934665603ull;
-static unsigned long long g_ok,g_fail;
+static unsigned long long g_ok,g_fail,g_fused_checked,g_fused_ok,g_fused_mismatch;
 
 static void mix(int32_t v) {
     uint32_t u=(uint32_t)v;
@@ -65,6 +65,22 @@ int main(void) {
                     uint32_t mask=0;
                     const int ok=t3_psx_compose_parts(parts[kind],slots,masks[k],&root,out,&mask);
                     mix(ok);mix((int32_t)mask);
+                    {
+                        /* t3_psx_compose_slots against compose then remap, byte for byte
+                         * (outside the digest, which predates it). */
+                        t3_psx_joint_t two[T3_PSX_DRAW_PARTS],fused[T3_PSX_DRAW_PARTS];
+                        uint32_t parts_mask=0,two_slots=0,fused_parts=0,fused_slots=0;
+                        memcpy(two,out,sizeof two);
+                        memset(fused,0x5A,sizeof fused);
+                        const int two_ok=ok && t3_psx_parts_to_slots(parts[kind],two,mask,two,&two_slots);
+                        const int fused_ok=t3_psx_compose_slots(parts[kind],slots,masks[k],&root,fused,
+                                                                &fused_parts,&fused_slots);
+                        if(!two_ok)memset(two,0x5A,sizeof two);
+                        parts_mask=ok?mask:0u;
+                        if(two_ok!=fused_ok || (fused_ok && (fused_parts!=parts_mask || fused_slots!=two_slots)) ||
+                           memcmp(two,fused,sizeof two))++g_fused_mismatch;
+                        ++g_fused_checked;g_fused_ok+=(unsigned)fused_ok;
+                    }
                     if(ok) {
                         ++g_ok;
                         for(int i=0;i<T3_PSX_DRAW_PARTS;++i) {
@@ -83,5 +99,7 @@ int main(void) {
         }
     }
     printf("ok %llu fail %llu digest %016llx\n",g_ok,g_fail,g_hash);
-    return 0;
+    printf("compose_slots %llu checked, %llu composed, %llu mismatches\n",
+           g_fused_checked,g_fused_ok,g_fused_mismatch);
+    return g_fused_mismatch?1:0;
 }

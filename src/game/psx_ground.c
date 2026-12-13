@@ -416,120 +416,128 @@ T3_SIM_WRAP(int,t3_psx_ground_start,T3_SIM_GROUND,
 int T3_SIM_IMPL(t3_psx_ground_step)(t3_psx_ground_state_t* state,const t3_psx_ground_state_t* opp,
                        const t3_move_vm_t* vm,const t3_move_vm_t* opponent_vm,
                        const t3_psx_ground_tables_t* t,uint8_t direction,uint8_t pressed) {
-    t3_psx_ground_state_t n;
+    /* In place, as t3_psx_ground_angles: past the checks below nothing fails
+     * (atan2 and polar fail only on tables valid() rejects), so the state is
+     * not copied in and out. Each store leaves the SH-2 for the bus, at about
+     * 7.7 cycles on the Slave (docs/PERF_PLAN_2026-12-11.md). */
+    t3_psx_ground_state_t* const p=state;
     const t3_move_record_t* m;
     int32_t dx,dz,push=0;
     int pose;
+    t3_psx_ground_state_t self;
     if(!state || !opp || !vm || !opponent_vm || !valid(t) || !vm->move.length ||
        direction>9u || pressed>15u ||
        state->track_mode>12u || state->slide_state>2u || state->slide_to_point)return 0;
-    n=*state;m=&vm->move;pose=vm->clock.pose_frame;
-    n.landed_a=n.landed_b=n.about_to_hit=0;n.flight_landed=n.landing_shake=0;
-    if(!t3_psx_ground_angles(&n,opp,t))return 0;
-    if(n.slide_state==1u) {
+    /* The push table is read below; its bounds are checked here, before any write. */
+    if(state->push_table_frames>0 && (!t->push || state->push_cursor+2u>t->push_size))return 0;
+    /* A fighter that is its own opponent reads the state as it was on entry. */
+    if(opp==state){self=*state;opp=&self;}
+    m=&vm->move;pose=vm->clock.pose_frame;
+    p->landed_a=p->landed_b=p->about_to_hit=0;p->flight_landed=p->landing_shake=0;
+    if(!t3_psx_ground_angles(p,opp,t))return 0;
+    if(p->slide_state==1u) {
         if(vm->root_move.air_start<=pose) {
             int frames=vm->root_move.air_end-pose;
-            int32_t total=n.distance>0xC00u?0xA0C:w32((int64_t)n.distance-500);
+            int32_t total=p->distance>0xC00u?0xA0C:w32((int64_t)p->distance-500);
             if(!frames)frames=1;
-            if(!t3_psx_polar(t,s16(total/frames),n.target_dir,&n.slide_step_x,&n.slide_step_z))return 0;
-            n.slide_state=2u;n.air_phase=2u;
+            if(!t3_psx_polar(t,s16(total/frames),p->target_dir,&p->slide_step_x,&p->slide_step_z))return 0;
+            p->slide_state=2u;p->air_phase=2u;
         }
-    } else if(n.slide_state==2u) {
-        n.anchor.z=w32((int64_t)n.anchor.z+n.slide_step_z);
-        n.anchor.x=w32((int64_t)n.anchor.x+n.slide_step_x);
+    } else if(p->slide_state==2u) {
+        p->anchor.z=w32((int64_t)p->anchor.z+p->slide_step_z);
+        p->anchor.x=w32((int64_t)p->anchor.x+p->slide_step_x);
         if(vm->root_move.air_end<=pose) {
-            n.slide_state=0u;n.slide_step_x=n.slide_step_z=0;
-            n.anchor.x=n.root.x;n.anchor.z=n.root.z;
+            p->slide_state=0u;p->slide_step_x=p->slide_step_z=0;
+            p->anchor.x=p->root.x;p->anchor.z=p->root.z;
         }
     }
     if(vm->clock.ballistic && !(vm->clock.hit_freeze && opponent_vm->bank && opponent_vm->bank->bank_type==0xEu)) {
         /* Ballistic flight: gravity 6 per frame, the horizontal speed along
          * the push-back direction, landing once falling past the ground offset. */
         int32_t vx,vz;
-        n.air_vel_y=s16(n.air_vel_y+6);
-        n.anchor.y=w32((int64_t)n.anchor.y+n.air_vel_y);
-        n.anchor.x=w32((int64_t)n.anchor.x+n.air_vel_x);
-        n.anchor.z=w32((int64_t)n.anchor.z+n.air_vel_z);
-        if(!t3_psx_polar(t,n.air_speed,(uint16_t)(n.target_dir+0x8000u),&vx,&vz))return 0;
-        n.air_vel_x=s16(vx);n.air_vel_z=s16(vz);
-        if(n.air_vel_y>0 && -(int32_t)n.ground_offset<=n.anchor.y) {
-            if(n.air_kind==1u)n.landing_shake=1u;
-            n.anchor=(t3_vec3i_t){n.root.x,0,n.root.z};
-            if(n.air_kind==5u)n.landed_a=1u;else n.landed_b=1u;
-            n.flight_landed=1u;n.air_phase=2u;
+        p->air_vel_y=s16(p->air_vel_y+6);
+        p->anchor.y=w32((int64_t)p->anchor.y+p->air_vel_y);
+        p->anchor.x=w32((int64_t)p->anchor.x+p->air_vel_x);
+        p->anchor.z=w32((int64_t)p->anchor.z+p->air_vel_z);
+        if(!t3_psx_polar(t,p->air_speed,(uint16_t)(p->target_dir+0x8000u),&vx,&vz))return 0;
+        p->air_vel_x=s16(vx);p->air_vel_z=s16(vz);
+        if(p->air_vel_y>0 && -(int32_t)p->ground_offset<=p->anchor.y) {
+            if(p->air_kind==1u)p->landing_shake=1u;
+            p->anchor=(t3_vec3i_t){p->root.x,0,p->root.z};
+            if(p->air_kind==5u)p->landed_a=1u;else p->landed_b=1u;
+            p->flight_landed=1u;p->air_phase=2u;
         }
     } else if(m->air_start && pose>=(int)m->air_start-1 && pose<=m->air_end && m->step) {
-        if(!t3_psx_polar(t,m->step,n.facing,&dx,&dz))return 0;
-        n.step_accum_x=w32((int64_t)n.step_accum_x+dx);n.step_accum_z=w32((int64_t)n.step_accum_z+dz);
-        dx=-floor256(n.step_accum_x);dz=-floor256(n.step_accum_z);
-        n.anchor.x=w32((int64_t)n.anchor.x+dx);n.anchor.z=w32((int64_t)n.anchor.z+dz);
-        n.step_accum_x=w32((int64_t)n.step_accum_x+dx*256LL);
-        n.step_accum_z=w32((int64_t)n.step_accum_z+dz*256LL);
+        if(!t3_psx_polar(t,m->step,p->facing,&dx,&dz))return 0;
+        p->step_accum_x=w32((int64_t)p->step_accum_x+dx);p->step_accum_z=w32((int64_t)p->step_accum_z+dz);
+        dx=-floor256(p->step_accum_x);dz=-floor256(p->step_accum_z);
+        p->anchor.x=w32((int64_t)p->anchor.x+dx);p->anchor.z=w32((int64_t)p->anchor.z+dz);
+        p->step_accum_x=w32((int64_t)p->step_accum_x+dx*256LL);
+        p->step_accum_z=w32((int64_t)p->step_accum_z+dz*256LL);
     }
     /* Gon is not thrown far while being hit, unless he is being juggled. */
-    if(n.character==17u && n.in_reaction && !n.juggle_count) {
-        if(!n.in_air)n.anchor.y=0;
+    if(p->character==17u && p->in_reaction && !p->juggle_count) {
+        if(!p->in_air)p->anchor.y=0;
         else {
-            const int32_t y=w32((int64_t)n.root.y+0x80);
-            if(y<0)n.anchor.y=y>>1;
+            const int32_t y=w32((int64_t)p->root.y+0x80);
+            if(y<0)p->anchor.y=y>>1;
         }
     }
-    if(!n.in_air)n.launch_armed=0;
-    if(n.turn_frames) {
-        n.turn_frames=s16(n.turn_frames-1);n.heading=(uint16_t)(n.heading+n.turn_step);
-        if(n.throw_state==1)n.facing=n.heading;
+    if(!p->in_air)p->launch_armed=0;
+    if(p->turn_frames) {
+        p->turn_frames=s16(p->turn_frames-1);p->heading=(uint16_t)(p->heading+p->turn_step);
+        if(p->throw_state==1)p->facing=p->heading;
     }
-    if(n.push_frames>0){push=n.push_speed;--n.push_frames;}
-    if(n.push_table_frames>0) {
-        if(!t->push || n.push_cursor+2u>t->push_size)return 0;
-        --n.push_table_frames;push+=le16(t->push+n.push_cursor);n.push_cursor+=2u;
-        if(n.push_repeat>0)push+=n.push_repeat*40+10;
+    if(p->push_frames>0){push=p->push_speed;--p->push_frames;}
+    if(p->push_table_frames>0) {
+        --p->push_table_frames;push+=le16(t->push+p->push_cursor);p->push_cursor+=2u;
+        if(p->push_repeat>0)push+=p->push_repeat*40+10;
     }
     if(push) {
-        if(!t3_psx_polar(t,push,(uint16_t)n.push_direction,&dx,&dz))return 0;
-        n.anchor.x=w32((int64_t)n.anchor.x+dx);n.anchor.z=w32((int64_t)n.anchor.z+dz);
+        if(!t3_psx_polar(t,push,(uint16_t)p->push_direction,&dx,&dz))return 0;
+        p->anchor.x=w32((int64_t)p->anchor.x+dx);p->anchor.z=w32((int64_t)p->anchor.z+dz);
     }
-    tracking(&n,opp,vm,t);
-    if(n.attack_alert>0)--n.attack_alert;
-    if(n.hit_cooldown>0)--n.hit_cooldown;
-    n.active_segments=pose<m->active_first || pose>m->active_last?0u:
-                      (n.attack_segment_count==2u?2u:1u);
-    n.in_air=(uint8_t)(n.juggle_count || (pose>=m->air_start && pose<=m->air_end));
-    if(pose==m->air_end && vm->clock.hold_frames==-1 && pose!=1 && n.air_phase!=2u) {
-        if(!n.was_hit_this_move || n.air_kind==5u || (n.state_class!=9u && !(n.state&4u)))n.landed_a=1u;
-        else n.landed_b=1u;
+    tracking(p,opp,vm,t);
+    if(p->attack_alert>0)--p->attack_alert;
+    if(p->hit_cooldown>0)--p->hit_cooldown;
+    p->active_segments=pose<m->active_first || pose>m->active_last?0u:
+                      (p->attack_segment_count==2u?2u:1u);
+    p->in_air=(uint8_t)(p->juggle_count || (pose>=m->air_start && pose<=m->air_end));
+    if(pose==m->air_end && vm->clock.hold_frames==-1 && pose!=1 && p->air_phase!=2u) {
+        if(!p->was_hit_this_move || p->air_kind==5u || (p->state_class!=9u && !(p->state&4u)))p->landed_a=1u;
+        else p->landed_b=1u;
     }
-    if(n.recover_frames) {n.recover_frames=s16(n.recover_frames-1);if(n.recover_frames<0 || n.hit_clean)n.recover_frames=0;}
-    if(n.recover_frames<31 && n.recover_mash) {
+    if(p->recover_frames) {p->recover_frames=s16(p->recover_frames-1);if(p->recover_frames<0 || p->hit_clean)p->recover_frames=0;}
+    if(p->recover_frames<31 && p->recover_mash) {
         int mash=pressed&2u?3:pressed?1:0;
-        n.recover_mash=s16(n.recover_mash-1-mash);if(n.recover_mash<0)n.recover_mash=0;
+        p->recover_mash=s16(p->recover_mash-1-mash);if(p->recover_mash<0)p->recover_mash=0;
     }
-    if(n.damage) {
+    if(p->damage) {
         int first=m->active_first>=3u?m->active_first-3:1;
-        if(pose>=first && pose<=m->active_first)n.about_to_hit=1u;
+        if(pose>=first && pose<=m->active_first)p->about_to_hit=1u;
     }
-    if(m->flags&0x400u)n.about_to_hit=1u;
-    if(n.character==17u && n.opp_character!=17u)n.about_to_hit=1u;
+    if(m->flags&0x400u)p->about_to_hit=1u;
+    if(p->character==17u && p->opp_character!=17u)p->about_to_hit=1u;
     if(!(m->flags&0x4000u)) {
-        if(n.step_kind) {
-            n.state=direction==4u?0x1052u:direction==1u?0x2829u:m->state_word;
-            if((n.state&0x100u) && !n.human_guard)n.state&=~0x18u;
+        if(p->step_kind) {
+            p->state=direction==4u?0x1052u:direction==1u?0x2829u:m->state_word;
+            if((p->state&0x100u) && !p->human_guard)p->state&=~0x18u;
         }
-    } else if(n.human_guard) {
-        if(direction==4u || direction==5u)n.state=0x1052u;
-        else if(direction==1u || direction==2u)n.state=0x2829u;
+    } else if(p->human_guard) {
+        if(direction==4u || direction==5u)p->state=0x1052u;
+        else if(direction==1u || direction==2u)p->state=0x2829u;
     } else {
-        if(direction==4u)n.state=0x1052u;else if(direction==1u)n.state=0x2829u;
+        if(direction==4u)p->state=0x1052u;else if(direction==1u)p->state=0x2829u;
     }
-    n.guard=!n.in_air && n.relative_angle<0x4000u?(uint16_t)(n.state&0x18u):0u;
-    if(n.state_class==9u && m->air_start && pose>=m->air_start)n.state|=4u;
-    if(!n.hit_clean && !opp->hit_clean) {
-        if(n.power_timer) {n.power_timer=s16(n.power_timer-1);n.guard&=(uint16_t)~0x18u;if(n.power_timer<0)n.power_timer=0;}
-    } else n.power_timer=0;
-    if(n.in_air)n.push_repeat_timer=0;
-    if(n.push_repeat_timer<1)n.push_repeat_timer=0;else --n.push_repeat_timer;
-    if(!n.push_repeat_timer)n.push_repeat=0;
-    *state=n;return 1;
+    p->guard=!p->in_air && p->relative_angle<0x4000u?(uint16_t)(p->state&0x18u):0u;
+    if(p->state_class==9u && m->air_start && pose>=m->air_start)p->state|=4u;
+    if(!p->hit_clean && !opp->hit_clean) {
+        if(p->power_timer) {p->power_timer=s16(p->power_timer-1);p->guard&=(uint16_t)~0x18u;if(p->power_timer<0)p->power_timer=0;}
+    } else p->power_timer=0;
+    if(p->in_air)p->push_repeat_timer=0;
+    if(p->push_repeat_timer<1)p->push_repeat_timer=0;else --p->push_repeat_timer;
+    if(!p->push_repeat_timer)p->push_repeat=0;
+    return 1;
 }
 T3_SIM_WRAP(int,t3_psx_ground_step,T3_SIM_GROUND,
     (t3_psx_ground_state_t* state,const t3_psx_ground_state_t* opp,

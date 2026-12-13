@@ -226,13 +226,11 @@ static int solve(const int32_t target[3],int16_t swivel,int arm,
     lower->m[2][2]=ONE;
     return 1;
 }
-int T3_SIM_IMPL(t3_psx_pose_ik)(const int16_t pose[T3_PSX_POSE_CHANNELS],
-                   const t3_psx_ik_tables_t* table,
-                   const t3_psx_matrix_t input[T3_PSX_ROTATION_SLOTS],
-                   uint32_t input_mask,
-                   t3_psx_matrix_t output[T3_PSX_ROTATION_SLOTS],
-                   uint32_t* output_mask) {
-    t3_psx_matrix_t result[T3_PSX_ROTATION_SLOTS];
+/* The solver proper, on slots in place; the arguments were checked. Returns 1
+ * with *mask_out, or -1 with result partly written. */
+static int solve_slots(const int16_t pose[T3_PSX_POSE_CHANNELS],
+                   const t3_psx_ik_tables_t* table,uint32_t input_mask,
+                   t3_psx_matrix_t result[T3_PSX_ROTATION_SLOTS],uint32_t* mask_out) {
     t3_psx_matrix_t basis;
     t3_vec3i_t skeletal[4],offsets[4];
     frame_t root,chest,right,left,hips;
@@ -240,10 +238,6 @@ int T3_SIM_IMPL(t3_psx_pose_ik)(const int16_t pose[T3_PSX_POSE_CHANNELS],
     int32_t targets[4][3];
     uint32_t mask;
     unsigned i,j;
-    if(!pose || !input || !output || !output_mask)return -1;
-    if(!table_ok(table))return 0;
-    if((input_mask & 0x24CCFu)!=0x24CCFu)return -1; /* all 10 FK slots */
-    __builtin_memcpy(result,input,sizeof(result)); /* one call, not one per matrix */
     for(i=0;i<3u;++i)
         for(j=0;j<3u;++j)
             basis.m[i][j]=read16(table->ik_blob+T3_PSX_SQRT_BYTES+
@@ -279,6 +273,22 @@ int T3_SIM_IMPL(t3_psx_pose_ik)(const int16_t pose[T3_PSX_POSE_CHANNELS],
         if(rc==2)continue;
         mask|=((uint32_t)1u<<k_upper[i])|((uint32_t)1u<<k_lower[i]);
     }
+    *mask_out=mask;
+    return 1;
+}
+int T3_SIM_IMPL(t3_psx_pose_ik)(const int16_t pose[T3_PSX_POSE_CHANNELS],
+                   const t3_psx_ik_tables_t* table,
+                   const t3_psx_matrix_t input[T3_PSX_ROTATION_SLOTS],
+                   uint32_t input_mask,
+                   t3_psx_matrix_t output[T3_PSX_ROTATION_SLOTS],
+                   uint32_t* output_mask) {
+    t3_psx_matrix_t result[T3_PSX_ROTATION_SLOTS];
+    uint32_t mask=0u;
+    if(!pose || !input || !output || !output_mask)return -1;
+    if(!table_ok(table))return 0;
+    if((input_mask & 0x24CCFu)!=0x24CCFu)return -1; /* all 10 FK slots */
+    __builtin_memcpy(result,input,sizeof(result)); /* one call, not one per matrix */
+    if(solve_slots(pose,table,input_mask,result,&mask)!=1)return -1;
     __builtin_memcpy(output,result,sizeof(result));
     *output_mask=mask;
     return 1;
@@ -291,6 +301,20 @@ T3_SIM_WRAP(int,t3_psx_pose_ik,T3_SIM_IK,
                    t3_psx_matrix_t output[T3_PSX_ROTATION_SLOTS],
                    uint32_t* output_mask),
     (pose,table,input,input_mask,output,output_mask))
+
+int T3_SIM_IMPL(t3_psx_pose_ik_in_place)(const int16_t pose[T3_PSX_POSE_CHANNELS],
+                   const t3_psx_ik_tables_t* table,uint32_t input_mask,
+                   t3_psx_matrix_t slots[T3_PSX_ROTATION_SLOTS],uint32_t* output_mask) {
+    if(!pose || !slots || !output_mask)return -1;
+    if(!table_ok(table))return 0;
+    if((input_mask & 0x24CCFu)!=0x24CCFu)return -1;
+    return solve_slots(pose,table,input_mask,slots,output_mask);
+}
+T3_SIM_WRAP(int,t3_psx_pose_ik_in_place,T3_SIM_IK,
+    (const int16_t pose[T3_PSX_POSE_CHANNELS],
+                   const t3_psx_ik_tables_t* table,uint32_t input_mask,
+                   t3_psx_matrix_t slots[T3_PSX_ROTATION_SLOTS],uint32_t* output_mask),
+    (pose,table,input_mask,slots,output_mask))
 
 int t3_psx_pose_full(const int16_t pose[T3_PSX_POSE_CHANNELS],
                      const t3_psx_ik_tables_t* table,

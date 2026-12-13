@@ -504,7 +504,8 @@ static int T3_SIM_IMPL(compose)(t3_psx_match_t* match,unsigned index) {
     const t3_psx_match_config_t* c=match->config;
     const t3_psx_part_t* parts=c->parts[index];
     const t3_motion_stream_t* stream;
-    t3_psx_matrix_t slots[T3_PSX_ROTATION_SLOTS],complete[T3_PSX_ROTATION_SLOTS];
+    /* Word-aligned: the local pose cache copies into complete by words. */
+    t3_psx_matrix_t slots[T3_PSX_ROTATION_SLOTS],complete[T3_PSX_ROTATION_SLOTS] __attribute__((aligned(4)));
     int16_t root_xx;
     t3_psx_joint_t root;
     uint32_t fk=0,mask=0;
@@ -620,14 +621,21 @@ static int T3_SIM_IMPL(compose)(t3_psx_match_t* match,unsigned index) {
         }
     }
 #endif
-    const int composed=c->world_pose_cache?
-        t3_psx_compose_cached(parts,complete,mask,&root,c->world_pose_cache,f->world,&f->parts_mask):
-        t3_psx_compose_parts(parts,complete,mask,&root,f->world,&f->parts_mask);
-    if(!composed || (f->parts_mask&0x3FFFFu)!=0x3FFFFu)return 0;
-    T3_SIM_START(slots_started,T3_SIM_SLOTS);
-    const int slotted=t3_psx_parts_to_slots(parts,f->world,f->parts_mask,f->world,&f->parts_mask);
-    T3_SIM_END(slots_started);
-    if(!slotted || (f->parts_mask&0x3FFFFu)!=0x3FFFFu)return 0;
+    if(c->world_pose_cache) {
+        const int composed=
+            t3_psx_compose_cached(parts,complete,mask,&root,c->world_pose_cache,f->world,&f->parts_mask);
+        if(!composed || (f->parts_mask&0x3FFFFu)!=0x3FFFFu)return 0;
+        T3_SIM_START(slots_started,T3_SIM_SLOTS);
+        const int slotted=t3_psx_parts_to_slots(parts,f->world,f->parts_mask,f->world,&f->parts_mask);
+        T3_SIM_END(slots_started);
+        if(!slotted)return 0;
+    } else {
+        /* Straight into slot order: one store per word of f->world instead of three. */
+        uint32_t composed_parts=0u;
+        if(!t3_psx_compose_slots(parts,complete,mask,&root,f->world,&composed_parts,&f->parts_mask) ||
+           (composed_parts&0x3FFFFu)!=0x3FFFFu)return 0;
+    }
+    if((f->parts_mask&0x3FFFFu)!=0x3FFFFu)return 0;
     f->fk_mask=fk;f->ik_mask=mask&~fk;f->fk_root_xx=root_xx;
     t3_psx_blink_step(&f->blink,f->vm.move.flags,f->vm.move.state_word,&match->camera.rand);
     if(c->camera) {

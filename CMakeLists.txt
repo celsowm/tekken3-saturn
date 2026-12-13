@@ -2596,8 +2596,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         get_target_property(_t3_ball_link tekken3_ball LINK_OPTIONS)
         if(_t3_ball_link)
             list(FILTER _t3_ball_link EXCLUDE REGEX "__stack_reserve")
-            # Its code needs 512 bytes of the SDK's 16 KB reserve; the fight runs with less (0x3400).
-            list(APPEND _t3_ball_link -Wl,--defsym=__stack_reserve=0x3e00)
+            # Its code needs 768 bytes of the SDK's 16 KB reserve (the store-saving pose and hit paths of
+            # 2026-12-13 added 84 bytes); the fight runs with less (0x3400).
+            list(APPEND _t3_ball_link -Wl,--defsym=__stack_reserve=0x3d00)
             set_property(TARGET tekken3_ball PROPERTY LINK_OPTIONS ${_t3_ball_link})
         endif()
         get_target_property(_t3_link_depends tekken3_saturn LINK_DEPENDS)

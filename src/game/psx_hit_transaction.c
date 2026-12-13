@@ -18,16 +18,32 @@
 #define BALL_CHARGE(m) 0
 #define ATTACKER_PTR(m,idx,from_ball) (&(m)->fighter[idx])
 #endif
+/* vm and ground are staged (copied from the fighter) only when this transaction
+ * changes more than ground's last_damage and hit_clean: a hit, or a KO. Until
+ * then those two wait in the scalars below, and publishing writes just them.
+ * Each store leaves the SH-2 for the bus, at about 7.7 cycles on the Slave
+ * (docs/PERF_PLAN_2026-12-11.md), and most ticks have no hit. */
 typedef struct {
     t3_move_vm_t vm;
     t3_psx_ground_state_t ground;
     t3_psx_hit_apply_result_t hit;
-    uint8_t got_hit,collapsed,attacker,forced_in;
+    uint8_t got_hit,collapsed,attacker,forced_in,full;
 #if T3_PSX_FIGHTERS>2
     int32_t score; /* Tekken Force: the points this hit adds (before the x10) */
 #endif
     int16_t freeze;
+    __typeof__(((t3_psx_ground_state_t*)0)->last_damage) last_damage;
+    __typeof__(((t3_psx_ground_state_t*)0)->hit_clean) hit_clean;
 } staged_t;
+static void stage(staged_t* s,const t3_psx_fighter_t* f) {
+    if(!s->full){s->vm=f->vm;s->ground=f->ground;s->full=1;}
+}
+/* After the preview: stages vm and ground with the scalars the preview set. */
+static void stage_after_preview(staged_t* s,const t3_psx_fighter_t* f) {
+    if(s->full)return;
+    stage(s,f);
+    s->ground.last_damage=s->last_damage;s->ground.hit_clean=s->hit_clean;
+}
 static int16_t abs_damage(int16_t n) {
     int32_t v=n<0?-(int32_t)n:n;
     return (int16_t)(v<32768?v:v-65536);
@@ -127,7 +143,7 @@ int T3_SIM_IMPL(t3_psx_match_apply_hits)(t3_psx_match_t* match) {
         const t3_psx_fighter_t *f=&match->fighter[i],*attacker=&match->fighter[a];
         t3_psx_hit_apply_frame_t frame={0};t3_psx_hit_facts_t slot_facts[2]={{0},{0}};unsigned slot_attacker[2]={a,a};t3_move_record_t slot_move[2];
         staged_t* s=&staged[i];
-        s->vm=f->vm;s->ground=f->ground;s->got_hit=0;s->collapsed=0;s->freeze=0;s->forced_in=0;
+        s->full=0;s->got_hit=0;s->collapsed=0;s->freeze=0;s->forced_in=0;
         frame.health_q16=f->health_q16;frame.max_health_q16=f->health_max;
         /* Once the round is over a move's exchange events no longer change health. */
         /* Tekken Ball: only the ball does damage (HitApply restores health unless the attacker is the ball's record) */
@@ -159,6 +175,7 @@ int T3_SIM_IMPL(t3_psx_match_apply_hits)(t3_psx_match_t* match) {
             if(g->status!=T3_HIT_GATE_ACCEPT || !GATE_APPLIES(match,i,aa) || (match->reversal_cancelled&(1u<<i)))continue;
             if(g->hit_slot<0 || g->hit_slot>1 || g->zone<0 || g->zone>=14)return 0;
             t3_psx_hit_facts_t* facts=&slot_facts[(unsigned)g->hit_slot];
+            stage(s,f);
             s->ground.fixed_facing=0;
             if(!t3_psx_ground_angles(&s->ground,&atk->ground,&c->ground_tables))return 0;
             facts->attacker_damage=from_ball?BALL_CHARGE(match):atk->ground.damage;facts->defender_damage=f->ground.damage;
@@ -191,7 +208,8 @@ int T3_SIM_IMPL(t3_psx_match_apply_hits)(t3_psx_match_t* match) {
             s->ground.hit_cooldown=g->hit_cooldown;s->ground.was_hit_this_move=1;
         }
         if(!t3_psx_hit_apply_preview(&frame,&s->hit))return 0;
-        s->ground.last_damage=abs_damage(s->hit.slot_damage);
+        s->last_damage=abs_damage(s->hit.slot_damage);s->hit_clean=s->hit.hit_clean;
+        if(s->full){s->ground.last_damage=s->last_damage;s->ground.hit_clean=s->hit_clean;}
         if(c->practice && c->practice_counter[i&1u] && !f->ground.in_reaction && s->hit.hit_clean)s->hit.counter=1;
 #if T3_PSX_FIGHTERS>2
         /* HitApply in mode 8 (combat.gd _force_score): an enemy's damage taken from the player or a forced hit, and twice
@@ -205,7 +223,8 @@ int T3_SIM_IMPL(t3_psx_match_apply_hits)(t3_psx_match_t* match) {
             if(s->hit.extra_damage>0)s->score+=2*s->hit.extra_damage;
         }
 #endif
-        s->ground.hit_clean=s->hit.hit_clean;
+        if(s->full)s->ground.hit_clean=s->hit.hit_clean;
+        else s->hit_clean=s->hit.hit_clean;
         if(s->got_hit) {
             set_hit_dir(s,ATTACKER_PTR(match,slot_attacker[frame.slots[1].used?1u:0u],from_ball));
             const unsigned atk=slot_attacker[(unsigned)s->hit.best_slot];
@@ -221,6 +240,7 @@ int T3_SIM_IMPL(t3_psx_match_apply_hits)(t3_psx_match_t* match) {
         if(c->start_force && !c->collapse_on_ko && s->hit.health_q16==0 && s->hit.hit_clean) {
             /* Without the USA versus collapse, a KO from a standing or crouching stance is thrown into the air:
              * the in-air reaction is selected again (MoveStep's alternate KO). */
+            stage_after_preview(s,f);
             const t3_move_record_t* next=s->vm.pending_valid?&s->vm.pending_move:&s->vm.move;
             if(next->stance_slot==3u || next->stance_slot==40u) {
                 const __typeof__(s->hit.prior_pending_valid) valid=s->hit.prior_pending_valid;
@@ -239,6 +259,8 @@ int T3_SIM_IMPL(t3_psx_match_apply_hits)(t3_psx_match_t* match) {
         staged_t* s=&staged[i];
         if(c->start_force)continue; /* the alternate KO was taken in the loop above, in MoveStep's order */
         if(s->hit.health_q16==0 && s->hit.hit_clean) {
+            stage_after_preview(s,&match->fighter[i]);
+            stage_after_preview(&staged[s->attacker],&match->fighter[s->attacker]);
             const t3_move_record_t* next=s->vm.pending_valid?&s->vm.pending_move:&s->vm.move;
             int collapse=next->stance_slot==3u || next->stance_slot==40u ||
                          (!(next->state_word&4u) && !next->air_start);
@@ -262,7 +284,9 @@ int T3_SIM_IMPL(t3_psx_match_apply_hits)(t3_psx_match_t* match) {
     /* Publish only after both actors, including their destination rows, pass. */
     for(unsigned i=0;i<T3_PSX_FIGHTERS;++i) {
         t3_psx_fighter_t* f=&match->fighter[i];const staged_t* s=&staged[i];
-        f->vm=s->vm;f->ground=s->ground;f->hit=s->hit;
+        if(s->full){f->vm=s->vm;f->ground=s->ground;}
+        else{f->ground.last_damage=s->last_damage;f->ground.hit_clean=s->hit_clean;}
+        f->hit=s->hit;
         f->ground.forced_hit_in=s->forced_in;
         f->health_q16=s->hit.health_q16;f->got_hit=s->got_hit;f->hit_freeze_in=s->freeze;
         if(s->got_hit && s->hit.reaction.selected)f->reaction=s->hit.reaction;

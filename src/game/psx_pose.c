@@ -239,19 +239,17 @@ static T3_REFERENCE int compose_loop(const t3_psx_part_t parts[T3_PSX_DRAW_PARTS
     return 1;
 }
 #endif
-int T3_SIM_IMPL(t3_psx_compose_parts)(const t3_psx_part_t parts[T3_PSX_DRAW_PARTS],
+/* Composes into the caller's private array: only the parts in *mask_out are
+ * written, and a written part's padding is zeroed with it (callers compare
+ * joints as bytes). The public calls below publish from it, so a failed call
+ * leaves their output as it was. */
+static int compose_result(const t3_psx_part_t parts[T3_PSX_DRAW_PARTS],
                          const t3_psx_matrix_t slots[T3_PSX_ROTATION_SLOTS],
                          uint32_t valid_slots,const t3_psx_joint_t* root,
-                         t3_psx_joint_t out[T3_PSX_DRAW_PARTS],
-                         uint32_t* valid_parts) {
-    /* Only the parts in mask are written; the rest are zeroed before the copy
-     * instead of zero-filling the whole array first, and a written part's
-     * padding is zeroed with it (callers compare joints as bytes). The copy
-     * stays: a failed call must leave out as it was. */
-    t3_psx_joint_t result[T3_PSX_DRAW_PARTS];
+                         t3_psx_joint_t result[T3_PSX_DRAW_PARTS],
+                         uint32_t* mask_out) {
     uint32_t mask=0u;
-    unsigned i;
-    if (!parts || !slots || !root || !out || !valid_parts ||
+    if (!parts || !slots || !root ||
         !valid_vec(root->origin) || (valid_slots>>T3_PSX_ROTATION_SLOTS))
         return 0;
 #if defined(T3_POSE_TOPOLOGY_FAST)
@@ -260,7 +258,7 @@ int T3_SIM_IMPL(t3_psx_compose_parts)(const t3_psx_part_t parts[T3_PSX_DRAW_PART
      * between ticks, so they run once per array address and the per-tick loop
      * keeps only the pose checks. Failure still returns 0 before any output. */
     if(parts!=checked_parts) {
-        for(i=0;i<T3_PSX_DRAW_PARTS;++i) {
+        for(unsigned i=0;i<T3_PSX_DRAW_PARTS;++i) {
             const t3_psx_part_t* p=&parts[i];
             if(p->parent < -1 || p->parent >= (int)i ||
                p->slot>=T3_PSX_DRAW_PARTS || !valid_vec(p->offset)) {
@@ -288,7 +286,7 @@ int T3_SIM_IMPL(t3_psx_compose_parts)(const t3_psx_part_t parts[T3_PSX_DRAW_PART
             uint32_t reference_mask=0u;
             const int ok=compose_loop(parts,slots,valid_slots,root,reference,&reference_mask,0);
             int differs=ok!=(composed>=0) || (ok && reference_mask!=(uint32_t)composed);
-            for(i=0;ok && !differs && i<T3_PSX_DRAW_PARTS;++i)
+            for(unsigned i=0;ok && !differs && i<T3_PSX_DRAW_PARTS;++i)
                 if((reference_mask&t3_psx_bit(i)) &&
                    bytes_differ(&reference[i],&result[i],sizeof result[i]))differs=1;
             ++t3_sh2_kernel_verify[T3_SH2_VERIFY_COMPOSE_CALLS];
@@ -301,7 +299,20 @@ int T3_SIM_IMPL(t3_psx_compose_parts)(const t3_psx_part_t parts[T3_PSX_DRAW_PART
 #else
     if(!compose_loop(parts,slots,valid_slots,root,result,&mask,check_topology))return 0;
 #endif
-    for(i=0;i<T3_PSX_DRAW_PARTS;++i)
+    *mask_out=mask;
+    return 1;
+}
+int T3_SIM_IMPL(t3_psx_compose_parts)(const t3_psx_part_t parts[T3_PSX_DRAW_PARTS],
+                         const t3_psx_matrix_t slots[T3_PSX_ROTATION_SLOTS],
+                         uint32_t valid_slots,const t3_psx_joint_t* root,
+                         t3_psx_joint_t out[T3_PSX_DRAW_PARTS],
+                         uint32_t* valid_parts) {
+    /* The parts not in mask are zeroed before the copy instead of zero-filling
+     * the whole array first. */
+    t3_psx_joint_t result[T3_PSX_DRAW_PARTS];
+    uint32_t mask=0u;
+    if(!out || !valid_parts || !compose_result(parts,slots,valid_slots,root,result,&mask))return 0;
+    for(unsigned i=0;i<T3_PSX_DRAW_PARTS;++i)
         if(!(mask&t3_psx_bit(i)))__builtin_memset(&result[i],0,sizeof result[i]);
     __builtin_memcpy(out,result,sizeof(result)); /* one call, not one per part */
     *valid_parts=mask;
@@ -314,6 +325,40 @@ T3_SIM_WRAP(int,t3_psx_compose_parts,T3_SIM_PARTS,
                          t3_psx_joint_t out[T3_PSX_DRAW_PARTS],
                          uint32_t* valid_parts),
     (parts,slots,valid_slots,root,out,valid_parts))
+
+int T3_SIM_IMPL(t3_psx_compose_slots)(const t3_psx_part_t parts[T3_PSX_DRAW_PARTS],
+                         const t3_psx_matrix_t slots[T3_PSX_ROTATION_SLOTS],
+                         uint32_t valid_slots,const t3_psx_joint_t* root,
+                         t3_psx_joint_t out[T3_PSX_DRAW_PARTS],
+                         uint32_t* valid_parts,uint32_t* filled_slots) {
+    /* Each joint is stored once, at its slot: on the console every store goes
+     * out to the bus, and the Slave pays about 7.7 cycles for each
+     * (docs/PERF_PLAN_2026-12-11.md). The slots are checked before out is
+     * touched. */
+    t3_psx_joint_t result[T3_PSX_DRAW_PARTS];
+    uint32_t mask=0u,filled=0u,valid;
+    if(!out || !valid_parts || !filled_slots ||
+       !compose_result(parts,slots,valid_slots,root,result,&mask))return 0;
+    valid=mask;
+    for(unsigned i=0;i<T3_PSX_DRAW_PARTS;++i,valid>>=1)if(valid&1u) {
+        const unsigned slot=parts[i].slot;
+        if(slot>=T3_PSX_DRAW_PARTS || (filled&t3_psx_bit(slot)))return 0;
+        filled|=t3_psx_bit(slot);
+    }
+    for(unsigned i=0;i<T3_PSX_DRAW_PARTS;++i)
+        if(!(filled&t3_psx_bit(i)))__builtin_memset(&out[i],0,sizeof out[i]);
+    valid=mask;
+    for(unsigned i=0;i<T3_PSX_DRAW_PARTS;++i,valid>>=1)if(valid&1u)out[parts[i].slot]=result[i];
+    *valid_parts=mask;*filled_slots=filled;
+    return 1;
+}
+T3_SIM_WRAP(int,t3_psx_compose_slots,T3_SIM_PARTS,
+    (const t3_psx_part_t parts[T3_PSX_DRAW_PARTS],
+                         const t3_psx_matrix_t slots[T3_PSX_ROTATION_SLOTS],
+                         uint32_t valid_slots,const t3_psx_joint_t* root,
+                         t3_psx_joint_t out[T3_PSX_DRAW_PARTS],
+                         uint32_t* valid_parts,uint32_t* filled_slots),
+    (parts,slots,valid_slots,root,out,valid_parts,filled_slots))
 
 int t3_psx_parts_to_slots(const t3_psx_part_t parts[T3_PSX_DRAW_PARTS],
                          const t3_psx_joint_t in[T3_PSX_DRAW_PARTS],uint32_t valid_parts,

@@ -33,7 +33,7 @@ int t3_psx_local_pose(const t3_motion_stream_t* s,unsigned frame,
     t3_psx_matrix_t out[T3_PSX_ROTATION_SLOTS],
     uint32_t* fk_mask,uint32_t* mask,int16_t* root_xx) {
     int16_t sampled[T3_PSX_POSE_CHANNELS];
-    t3_psx_matrix_t fk[T3_PSX_ROTATION_SLOTS],result[T3_PSX_ROTATION_SLOTS];
+    t3_psx_matrix_t fk[T3_PSX_ROTATION_SLOTS];
     t3_psx_local_pose_entry_t* set=NULL;
     const uint8_t* identity=NULL;
     uint32_t f=0,m=0;
@@ -74,11 +74,12 @@ int t3_psx_local_pose(const t3_motion_stream_t* s,unsigned frame,
         }
         ++c->misses;
     }
-    if(t3_motion_sample_cursor(s,frame,spline,set?cursor_for(c,identity):NULL,sampled)!=1 ||
-       !t3_psx_pose_fk(sampled,trig,fk,&f) ||
-       t3_psx_pose_ik(sampled,ik,fk,f,result,&m)!=1)return 0;
     if(set) {
-        /* An empty way first, then the way not used last. */
+        /* An empty way first, then the way not used last. The miss is computed
+         * in the entry itself (sample, FK, then IK in place) and copied out
+         * once: every store goes out to the bus, at about 7.7 cycles on the
+         * Slave (docs/PERF_PLAN_2026-12-11.md). The entry stays empty until it
+         * holds a complete result, and the outputs are written only then. */
         unsigned w=0;
         while(w<c->ways && set[w].stream)++w;
         if(w==c->ways) {
@@ -87,15 +88,25 @@ int t3_psx_local_pose(const t3_motion_stream_t* s,unsigned frame,
             ++c->evictions;
         }
         t3_psx_local_pose_entry_t* e=&set[w];
-        __builtin_memcpy(e->pose,sampled,sizeof(sampled));
-        __builtin_memcpy(e->slots,result,sizeof(e->slots));
+        e->stream=NULL;
+        if(t3_motion_sample_cursor(s,frame,spline,cursor_for(c,identity),e->pose)!=1 ||
+           !t3_psx_pose_fk(e->pose,trig,e->slots,&f))return 0;
+        const int16_t xx=e->slots[0].m[0][0];
+        if(t3_psx_pose_ik_in_place(e->pose,ik,f,e->slots,&m)!=1)return 0;
         e->stream=identity;e->frame=(uint8_t)frame;e->frames=s->frames;
-        e->fk_mask=f;e->mask=m;e->root_xx=fk[0].m[0][0];
+        e->fk_mask=f;e->mask=m;e->root_xx=xx;
         set->recent=(uint8_t)w;
+        __builtin_memcpy(pose,e->pose,sizeof(e->pose));
+        __builtin_memcpy(out,e->slots,sizeof(e->slots));
+        *fk_mask=f;*mask=m;*root_xx=xx;return 1;
     }
+    if(t3_motion_sample_cursor(s,frame,spline,NULL,sampled)!=1 ||
+       !t3_psx_pose_fk(sampled,trig,fk,&f))return 0;
+    const int16_t xx=fk[0].m[0][0];
+    if(t3_psx_pose_ik_in_place(sampled,ik,f,fk,&m)!=1)return 0;
     __builtin_memcpy(pose,sampled,sizeof(sampled));
-    __builtin_memcpy(out,result,sizeof(result));
-    *fk_mask=f;*mask=m;*root_xx=fk[0].m[0][0];return 1;
+    __builtin_memcpy(out,fk,sizeof(fk));
+    *fk_mask=f;*mask=m;*root_xx=xx;return 1;
 }
 int t3_psx_local_pose_direct(const t3_motion_stream_t* s,unsigned frame,
     const t3_motion_tables_t* spline,
@@ -103,16 +114,14 @@ int t3_psx_local_pose_direct(const t3_motion_stream_t* s,unsigned frame,
     t3_motion_cursor_t* cursor,int16_t pose[T3_PSX_POSE_CHANNELS],
     t3_psx_matrix_t out[T3_PSX_ROTATION_SLOTS],
     uint32_t* fk_mask,uint32_t* mask,int16_t* root_xx) {
-    int16_t sampled[T3_PSX_POSE_CHANNELS];
-    t3_psx_matrix_t fk[T3_PSX_ROTATION_SLOTS];
     uint32_t f=0,m=0;
     if(!s || !s->data || !s->frames || !trig || !ik || !pose || !out ||
        !fk_mask || !mask || !root_xx)return 0;
     if(frame>=s->frames)frame=s->frames-1u;
-    /* The miss path of t3_psx_local_pose, writing IK's result straight to out. */
-    if(t3_motion_sample_cursor(s,frame,spline,cursor,sampled)!=1 ||
-       !t3_psx_pose_fk(sampled,trig,fk,&f) ||
-       t3_psx_pose_ik(sampled,ik,fk,f,out,&m)!=1)return 0;
-    __builtin_memcpy(pose,sampled,sizeof(sampled));
-    *fk_mask=f;*mask=m;*root_xx=fk[0].m[0][0];return 1;
+    /* The miss path of t3_psx_local_pose, computed in pose and out themselves. */
+    if(t3_motion_sample_cursor(s,frame,spline,cursor,pose)!=1 ||
+       !t3_psx_pose_fk(pose,trig,out,&f))return 0;
+    const int16_t xx=out[0].m[0][0];
+    if(t3_psx_pose_ik_in_place(pose,ik,f,out,&m)!=1)return 0;
+    *fk_mask=f;*mask=m;*root_xx=xx;return 1;
 }

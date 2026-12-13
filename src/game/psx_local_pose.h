@@ -2,11 +2,13 @@
 #define T3_PSX_LOCAL_POSE_H
 #include "psx_ik.h"
 
-/* Field order packs the small key bytes into the padding after slots. */
+/* Field order: the two key bytes after pose put slots at a multiple of four,
+ * so copying it in or out to a word-aligned array moves 32-bit words (one store
+ * per word instead of two: each store leaves the SH-2 for the bus). */
 typedef struct {
     int16_t pose[T3_PSX_POSE_CHANNELS];
-    t3_psx_matrix_t slots[T3_PSX_ROTATION_SLOTS];
     uint8_t frame,frames;
+    t3_psx_matrix_t slots[T3_PSX_ROTATION_SLOTS] __attribute__((aligned(4)));
     const uint8_t* stream; /* the stream's first key; NULL means empty */
     uint32_t fk_mask,mask;
     int16_t root_xx;
@@ -47,7 +49,8 @@ int t3_psx_local_pose(const t3_motion_stream_t* stream,unsigned frame,
     uint32_t* fk_mask,uint32_t* mask,int16_t* root_xx);
 /* The same result without a cache: what a miss computes, with the caller's
  * knot cursor (or NULL), which only shortens the walk. Touches nothing else,
- * so another processor can run it on its own cursor. */
+ * so another processor can run it on its own cursor. Computed in pose and out
+ * themselves: on 0 they are partly written. */
 int t3_psx_local_pose_direct(const t3_motion_stream_t* stream,unsigned frame,
     const t3_motion_tables_t* spline,
     const t3_psx_trig_t* fk_trig,const t3_psx_ik_tables_t* ik,

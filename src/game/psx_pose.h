@@ -121,6 +121,16 @@ int t3_psx_parts_to_slots(const t3_psx_part_t parts[T3_PSX_DRAW_PARTS],
                          const t3_psx_joint_t in[T3_PSX_DRAW_PARTS],uint32_t valid_parts,
                          t3_psx_joint_t out[T3_PSX_DRAW_PARTS],uint32_t* valid_slots);
 
+/* t3_psx_compose_parts followed by t3_psx_parts_to_slots, without the
+ * intermediate array: out receives the joints in slot order (missing slots
+ * zero), *valid_parts the composed parts' mask and *filled_slots the slots'.
+ * Failure is atomic. */
+int t3_psx_compose_slots(const t3_psx_part_t parts[T3_PSX_DRAW_PARTS],
+                         const t3_psx_matrix_t slots[T3_PSX_ROTATION_SLOTS],
+                         uint32_t valid_slots, const t3_psx_joint_t* root,
+                         t3_psx_joint_t out[T3_PSX_DRAW_PARTS],
+                         uint32_t* valid_parts,uint32_t* filled_slots);
+
 /* Number of available draw parts, useful for Saturn debug telemetry. */
 unsigned t3_psx_count_parts(uint32_t mask);
 

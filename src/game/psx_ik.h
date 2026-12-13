@@ -34,6 +34,14 @@ int t3_psx_pose_ik(const int16_t pose[T3_PSX_POSE_CHANNELS],
                    t3_psx_matrix_t output[T3_PSX_ROTATION_SLOTS],
                    uint32_t* output_mask);
 
+/* t3_psx_pose_ik with input and output the same array, without the private
+ * copies: slots holds FK's output and receives IK's. On -1, slots is partly
+ * written; use it where a failure discards the array. Each store leaves the
+ * SH-2 for the bus (docs/PERF_PLAN_2026-12-11.md). */
+int t3_psx_pose_ik_in_place(const int16_t pose[T3_PSX_POSE_CHANNELS],
+                   const t3_psx_ik_tables_t* table,uint32_t input_mask,
+                   t3_psx_matrix_t slots[T3_PSX_ROTATION_SLOTS],uint32_t* output_mask);
+
 /* One-call 18-slot path. Does not invent any limb on failed reach. */
 int t3_psx_pose_full(const int16_t pose[T3_PSX_POSE_CHANNELS],
                      const t3_psx_ik_tables_t* table,
