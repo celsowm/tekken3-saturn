@@ -37,8 +37,10 @@ OPTION MODE page, the first row.
 - **BGM SELECT ARCADE** is saved but plays the same track as ARRANGE: the port's fight music is one track.
 - **SPEAKER OUT MONO** is saved but plays stereo: the port's sound has no mono switch (the voices pan per voice).
 - **The GAME OPTION picture** of the modes each item applies to (`FUN_800DC914`) is not drawn.
-- **The page's look** is simplified: a black page with the port's fonts, not the original's option backdrop, with
-  the values centred rather than right-aligned, and no pulsing colour bar (the bar alternates two colours).
+- **The page's look** is simplified: a black page, not the original's option backdrop; the values are centred
+  rather than right-aligned; the cursor is a bar that alternates two colours, not the original's pulsing bar. The
+  letters are the original font (`TEXT.BIN`'s per-letter cells, `scripts/pack_menu_art.py` `OPTION_CHARS`), in
+  white, not gold for the cursor row.
 - **The other pages** of the options screen (RECORDS, MEMORY CARD, KEY CONFIGURATION, DISPLAY ADJUST) are not here.
 - **Tekken Ball** keeps its own rules. Its build does not carry the option code: the Ball program is short of Work RAM
   High (as with the pause menu).

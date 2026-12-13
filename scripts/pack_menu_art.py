@@ -19,6 +19,7 @@ zoom on a 704x448 screen); only the parts that move are VDP1 sprites:
 """
 import argparse
 import hashlib
+import re
 import struct
 import sys
 import tempfile
@@ -266,6 +267,15 @@ def names(record, out, tmp):
 # ---- text in the original fonts ----------------------------------------------------------------
 FONT_TABLE = 0x80021D64                  # USA: 4 x 16 bytes, glyph UV table first (extract_psx_hud.py)
 MODES = ('ARCADE', 'VS', 'TEAM BATTLE', 'TIME ATTACK', 'SURVIVAL', 'TEKKEN BALL', 'TEKKEN FORCE', 'PRACTICE', 'OPTION')
+# Every string of the option pages (GAME OPTION's labels and values, DEBUG and MUSIC). Font 1 is the mode list's.
+OPTION_FONT = 0
+OPTION_STRINGS = (
+    'OPTION MODE', 'GAME OPTION', 'DEBUG: ON', 'DEBUG: OFF', 'MUSIC: ON', 'MUSIC: OFF',
+    'DIFFICULTY LEVEL', 'FIGHT COUNT', 'ROUND TIME', 'CHARACTER CHANGE AT CONTINUE', 'GUARD DAMAGE',
+    'SELECT CURSOR HOLD', 'QUICK SELECT', 'BGM SELECT', 'SPEAKER OUT',
+    'EASY', 'MEDIUM', 'HARD', '1', '2', '3', '4', '5', '20 SEC', '30 SEC', '40 SEC', '50 SEC', '60 SEC', 'INFINITY',
+    'NO', 'YES', 'ARRANGE', 'ARCADE', 'SILENT', 'MONO', 'STEREO', 'LEFT AND RIGHT CHANGE   B BACK')
+OPTION_CHARS = tuple(sorted({c for s in OPTION_STRINGS for c in s if c != ' '}))
 # CLUT rows of the system fonts (rows 480+, x 256..): picked against the PS1 capture.
 GOLD, RED, CYAN, WHITE, YELLOW = 5, 2, 3, 6, 39
 DIM = 0.6
@@ -284,10 +294,13 @@ class Fonts:
     def palette(self, k):
         return [self.word(256 + 16 * (k & 15) + i, ((k >> 4) + 24) | 480) for i in range(16)]
 
+    def margin(self, font):
+        return struct.unpack_from('<I5H2B', self.exe, FONT_TABLE - 0x80010000 + 0x800 + 16 * font)[4] // 4
+
     def advance(self, font):
         return struct.unpack_from('<I5H2B', self.exe, FONT_TABLE - 0x80010000 + 0x800 + 16 * font)[1]
 
-    def render(self, text, font):
+    def render(self, text, font, crop=True):
         table, advance, _, width, height, page, _, _ = struct.unpack_from(
             '<I5H2B', self.exe, FONT_TABLE - 0x80010000 + 0x800 + 16 * font)
         px, py = (page & 15) * 64, ((page >> 4) & 1) * 256
@@ -308,6 +321,8 @@ class Fonts:
                     index = (packed >> (4 * ((u0 + x) & 3))) & 15
                     if index:       # glyphs are wider than their advance: never erase the last one's edge
                         out[y, margin + n * advance + x + shift] = index
+        if not crop:
+            return out
         cols = np.where(out.any(axis=0))[0]
         return out[:, cols.min():cols.max() + 1]
 
@@ -337,8 +352,8 @@ def texts(exe, out):
     code_of.update({(1, name): code for name, code in select_blocks.items()})
     pictures, names = [], []
 
-    def add(name, group, block, font, string):
-        glyphs = fonts.render(string, font)
+    def add(name, group, block, font, string, cell=False):
+        glyphs = fonts.render(string, font, crop=not cell)
         height, width = glyphs.shape
         width8 = (width + 7) & ~7
         codes = np.zeros((height, width8), np.uint8)
@@ -369,6 +384,11 @@ def texts(exe, out):
         add(f'MODE{number}_SELECTED', 0, 'gold', 1, label)
         add(f'MODE{number}_NORMAL', 0, normal, 1, label)
         add(f'MODE{number}_DIM', 0, 'dim' + normal, 1, label)
+    # The OPTION MODE and GAME OPTION pages (menu_main.c): the same font as the mode list, white. The packer emits
+    # the table menu_main.c looks them up by.
+    # One picture per character, uncropped, so the option strings are set letter by letter at the font's advance.
+    for char in OPTION_CHARS:
+        add(f'OPT_CHAR_{ord(char):02X}', 0, 'white', OPTION_FONT, char, cell=True)
     add('INSERT_COIN', 1, 'cyan', 0, 'INSERT COIN')
     for tag in ('1P', '2P', 'CPU'):
         add(f'TAG_{tag}', 1, 'white', 0, tag)
@@ -426,6 +446,12 @@ def texts(exe, out):
     lines += ['/* width, height of the original glyph rows (before padding to 8) */',
               'static const unsigned short g_text_size[TX_COUNT][2]={'] + \
         [f'    {{{w},{h}}},' for _, _, w, h in names] + ['};']
+    # The option pages' letters: each cell's glyph starts `margin` dots in, and the cells step by `advance`.
+    lines += ['/* The option pages: one cell per character (menu_main.c option_pic). */',
+              'enum { TX_OPT_ADVANCE=%d, TX_OPT_MARGIN=%d };' % (fonts.advance(OPTION_FONT), fonts.margin(OPTION_FONT))]
+    lines += ['static const struct {char c; unsigned id;} g_option_glyphs[]={']
+    lines += [f"    {{'{c}',TX_OPT_CHAR_{ord(c):02X}}}," for c in OPTION_CHARS]
+    lines += ['};']
     (out / 'menu_text.h').write_text('\n'.join(lines) + '\n')
 
 

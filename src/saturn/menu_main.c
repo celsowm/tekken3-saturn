@@ -396,12 +396,12 @@ static const char* const g_option_values[T3_OPT_ITEMS][T3_ROUND_TIME_VALUES]={
     {"EASY","MEDIUM","HARD"},{"1","2","3","4","5"},{"20 SEC","30 SEC","40 SEC","50 SEC","60 SEC","INFINITY"},
     {"NO","YES"},{"NO","YES"},{"NO","YES"},{"NO","YES"},{"ARRANGE","ARCADE","SILENT"},{"MONO","STEREO"}};
 /* The page's layout in the screen's own units: labels left of centre, values right of it, 30 apart from y 120. */
-enum { GAME_LABEL_X=120, GAME_VALUE_X=290, GAME_FIRST_Y=120, GAME_PITCH=30 };
+enum { GAME_LABEL_X=146, GAME_VALUE_X=296, GAME_FIRST_Y=120, GAME_PITCH=30 };
 
 /* The strings in the original fonts (TEXT.BIN, scripts/pack_menu_art.py): glyph codes ready for the
  * sprite bank, one group per screen. A picture is drawn 2 dots per texel across and 1:1 down: a
  * vertical scale would shimmer between the interlaced fields. */
-static uint8_t g_text_blob[240*1024] __attribute__((section(".wram_l"),aligned(4)));
+static uint8_t g_text_blob[336*1024] __attribute__((section(".wram_l"),aligned(4)));
 static const uint8_t* g_text_data[TX_COUNT];
 static sat_vdp1_texture_t g_tx[TX_COUNT];
 static unsigned g_text_palettes;
@@ -467,6 +467,20 @@ static void pic_left(unsigned id,int bg_x,int y) {
 /* The same, centred on bg_cx by the glyphs' own width. */
 static void pic(unsigned id,int bg_cx,int y) {
     pic_left(id,bg_cx-(int)g_text_size[id][0]/2*1,y);
+}
+/* An option page's string in the original font, set letter by letter at the font's advance and centred on bg_cx
+ * (menu_text.h's g_option_glyphs). */
+static unsigned option_glyph(char c) {
+    for(unsigned i=0;i<sizeof g_option_glyphs/sizeof g_option_glyphs[0];++i)
+        if(g_option_glyphs[i].c==c)return g_option_glyphs[i].id;
+    return 0u;
+}
+static void option_pic(const char* s,int bg_cx,int y) {
+    unsigned n=0;
+    while(s[n])++n;
+    const int left=bg_cx-(int)(n*TX_OPT_ADVANCE)/2;
+    for(unsigned i=0;i<n;++i)
+        if(s[i]!=' ')pic_left(option_glyph(s[i]),left+(int)(i*TX_OPT_ADVANCE)-TX_OPT_MARGIN,y);
 }
 
 static void rect(int x,int y,int w,int h,unsigned code) {
@@ -775,15 +789,15 @@ menu:;
                  * B or Start goes back to OPTION MODE, and the settings are kept when they changed. */
                 const unsigned press=pads.pad[0].pressed;
                 rect(0,0,SCREEN_W,SCREEN_H,CODE_BLACK);
-                text(2,"GAME OPTION",MENU_BG_W/2,66);
+                option_pic("GAME OPTION",MENU_BG_W/2,66);
                 for(unsigned item=0;item<T3_OPT_ITEMS;++item) {
                     const int y=GAME_FIRST_Y+(int)item*GAME_PITCH;
                     const unsigned on=item==game_row;
                     if(on)rect(48,y-12,SCREEN_W-96,24,((g_now/16u)&1u)?CODE_BAR:CODE_BAR_EDGE);
-                    text(on?0:1,g_option_labels[item],GAME_LABEL_X,y);
-                    text(on?0:1,g_option_values[item][*t3_game_options_field(&g_options,item)],GAME_VALUE_X,y);
+                    option_pic(g_option_labels[item],GAME_LABEL_X,y);
+                    option_pic(g_option_values[item][*t3_game_options_field(&g_options,item)],GAME_VALUE_X,y);
                 }
-                text(1,"LEFT AND RIGHT CHANGE   B BACK",MENU_BG_W/2,430);
+                option_pic("LEFT AND RIGHT CHANGE   B BACK",MENU_BG_W/2,430);
                 if(press&SAT_PAD_UP) {game_row=game_row?game_row-1u:T3_OPT_ITEMS-1u;sfx(SFX_UPDOWN);}
                 if(press&SAT_PAD_DOWN) {game_row=(game_row+1u)%T3_OPT_ITEMS;sfx(SFX_UPDOWN);}
                 if(press&(SAT_PAD_LEFT|SAT_PAD_RIGHT|SAT_PAD_A|SAT_PAD_X)) {
@@ -805,10 +819,11 @@ menu:;
             }
             if(option) {
                 /* OPTION MODE: GAME OPTION, then the debug and music switches. */
-                text(2,"OPTION MODE",MENU_BG_W/2,330);
-                text(option_row==0?0:1,"GAME OPTION",MENU_BG_W/2,362);
-                text(option_row==1?0:1,g_arg[4]&ARG_DEBUG?"DEBUG: ON":"DEBUG: OFF",MENU_BG_W/2,386);
-                text(option_row==2?0:1,g_arg[4]&ARG_MUSIC_OFF?"MUSIC: OFF":"MUSIC: ON",MENU_BG_W/2,410);
+                option_pic("OPTION MODE",MENU_BG_W/2,330);
+                for(unsigned r=0;r<3;++r)if(option_row==r)rect(48,362+(int)r*24-12,SCREEN_W-96,24,CODE_BAR);
+                option_pic("GAME OPTION",MENU_BG_W/2,362);
+                option_pic(g_arg[4]&ARG_DEBUG?"DEBUG: ON":"DEBUG: OFF",MENU_BG_W/2,386);
+                option_pic(g_arg[4]&ARG_MUSIC_OFF?"MUSIC: OFF":"MUSIC: ON",MENU_BG_W/2,410);
                 const unsigned press=pads.pad[0].pressed;
                 if(press&SAT_PAD_UP)option_row=option_row?option_row-1u:2u;
                 if(press&SAT_PAD_DOWN)option_row=(option_row+1u)%3u;
