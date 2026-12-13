@@ -26,7 +26,7 @@ target_sources(tekken3_fight PRIVATE src/game/psx_ai.c src/game/psx_ai_game.c sr
 # Tekken Ball runs once per tick on the Slave; the high Work RAM image has no slack (docs/TEKKEN_BALL_PLAN.md), so it is built for size.
 set_source_files_properties(src/game/ball_rules.c src/game/ball_game.c src/game/ball_flow.c src/game/ball_hud.c src/game/ball_ai.c PROPERTIES COMPILE_OPTIONS "-Os")
 target_sources(tekken3_fight PRIVATE src/game/psx_camera.c src/game/psx_match_camera.c src/game/select_grid.c src/game/run_rules.c src/game/run_records.c src/game/name_entry.c
-    src/game/arcade_ladder.c src/game/unlocks.c)
+    src/game/arcade_ladder.c src/game/unlocks.c src/game/game_options.c)
 target_sources(tekken3_fight PRIVATE src/game/stage_backdrop.c src/game/stage_floor_center.c src/game/stage_rules.c src/game/practice_data.c src/game/practice_dummy.c src/game/practice_menu.c src/game/pause_menu.c src/game/practice_keys.c src/game/practice_signal.c src/game/practice_guide.c src/game/practice_replay.c src/game/practice_commands.c)
 target_sources(tekken3_fight PRIVATE src/game/tick_clock.c)
 # Most fields one image may catch up; below 60/N images/s the game plays slower.
@@ -65,7 +65,7 @@ add_library(tekken3_fight_force STATIC
     src/game/psx_force_level.c src/game/psx_force_target.c src/game/psx_force_walls.c src/game/psx_force_floor.c src/game/psx_force_camera.c src/game/psx_force_handoff.c src/game/force_progress.c src/game/psx_head.c src/game/psx_blink.c src/game/psx_hands.c src/game/psx_fighter_sounds.c
     src/game/psx_ai.c src/game/psx_ai_game.c src/game/ball_rules.c src/game/ball_flow.c src/game/ball_progress.c src/game/ball_hud.c src/game/ball_game.c src/game/ball_backdrop.c src/game/ball_ai.c src/game/ball_pose.c src/game/ball_light.c
     src/game/psx_camera.c src/game/psx_match_camera.c src/game/select_grid.c src/game/run_rules.c
-        src/game/arcade_ladder.c src/game/unlocks.c
+        src/game/arcade_ladder.c src/game/unlocks.c src/game/game_options.c
     src/game/stage_backdrop.c src/game/stage_floor_center.c src/game/stage_rules.c src/game/practice_data.c src/game/practice_dummy.c src/game/practice_menu.c src/game/pause_menu.c src/game/practice_keys.c src/game/practice_signal.c src/game/practice_guide.c src/game/practice_replay.c src/game/practice_commands.c
     src/game/tick_clock.c
     src/game/psx_local_pose.c
@@ -2288,7 +2288,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         endif()
 
         add_executable(tekken3_menu src/saturn/menu_main.c src/saturn/disc.c src/saturn/roster_names.c
-            src/saturn/team_met_save.c src/game/team_fill.c src/game/team_battle.c src/game/select_grid.c src/game/arcade_ladder.c src/game/unlocks.c src/saturn/unlock_save.c src/game/run_records.c src/game/name_entry.c src/saturn/run_save.c "${_t3_menu_gen}/menu_layout.h")
+            src/saturn/team_met_save.c src/game/team_fill.c src/game/team_battle.c src/game/select_grid.c src/game/arcade_ladder.c src/game/unlocks.c src/saturn/unlock_save.c src/saturn/options_save.c src/game/game_options.c src/game/run_records.c src/game/name_entry.c src/saturn/run_save.c "${_t3_menu_gen}/menu_layout.h")
         if(_t3_ranking_art)
             target_compile_definitions(tekken3_menu PRIVATE T3_RANKING_ART=1)
         endif()
@@ -3081,6 +3081,10 @@ else()
         target_link_libraries(test_pause_menu PRIVATE tekken3_fight)
         target_compile_options(test_pause_menu PRIVATE -Wall -Wextra -Werror -UNDEBUG)
         add_test(NAME fight_pause_menu COMMAND test_pause_menu)
+        add_executable(test_game_options tests/test_game_options.c)
+        target_link_libraries(test_game_options PRIVATE tekken3_fight)
+        target_compile_options(test_game_options PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+        add_test(NAME game_option_settings COMMAND test_game_options)
         add_executable(test_practice_keys tests/test_practice_keys.c)
         target_link_libraries(test_practice_keys PRIVATE tekken3_fight)
         target_compile_options(test_practice_keys PRIVATE -Wall -Wextra -Werror -UNDEBUG)

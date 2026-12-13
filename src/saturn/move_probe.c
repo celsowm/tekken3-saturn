@@ -8,6 +8,11 @@
 #include "combat_events.h"
 #include "saturn/time.h"
 static uint16_t g_start_physical[2];
+#if !defined(T3_BALL_PROGRAM)
+/* GAME OPTION (move_probe.h): copied into the owned config at each reset. */
+static uint8_t g_rules_to_win=2u,g_rules_infinite,g_rules_guard;
+static uint16_t g_rules_round_frames=2400u;
+#endif
 #if defined(T3_LOCAL_DIVMOT_ENABLED)
 #include "t3_local_divmot.h"
 #if defined(T3_POSE_TRACE)
@@ -726,6 +731,11 @@ void t3_move_probe_reset(unsigned round) {
 #endif
 #if defined(T3_REFERENCE_REPLAY)
     if(!reference_prepare_config()){g_active=0u;g_reference_error=1;return;}
+#endif
+#if !defined(T3_BALL_PROGRAM)
+    g_owned_config.to_win=g_rules_to_win;
+    g_owned_config.round_frames=g_rules_round_frames;
+    g_owned_config.chip_enabled=g_rules_guard;
 #endif
     if(!t3_psx_match_init(&g_owned_match,&g_owned_config)){g_active=0u;return;}
 #if defined(T3_BALL_PROGRAM)
@@ -1465,7 +1475,11 @@ int32_t t3_move_probe_backdrop_turn(void) {
 sat_result_t t3_move_probe_owned_step(t3_input_t p0,t3_input_t p1,t3_match_t* view) {
 #if defined(T3_ENABLE_PSX_OWNED_MATCH)
     if(!g_active || !view)return SAT_ERR_INVALID_ARG;
-    g_owned_match.flow.timer_stopped=g_practice_clock||g_ball_on;   /* practice: no round timer, on every step path; Tekken Ball: infinite time (0x800958D4) */
+#if defined(T3_BALL_PROGRAM)
+    g_owned_match.flow.timer_stopped=g_practice_clock||g_ball_on;
+#else
+    g_owned_match.flow.timer_stopped=g_practice_clock||g_ball_on||g_rules_infinite;
+#endif   /* practice: no round timer, on every step path; Tekken Ball: infinite time (0x800958D4) */
 #if defined(T3_OGRE_SCENE)
     if(g_scene_ogre<2u) {
         /* From script frame 10 the boss plays Ogre's slot 0x8B4 and Ogre slot 0x8B3, pose frames 1-256
@@ -1746,6 +1760,16 @@ void t3_move_probe_practice_counter(uint8_t dummy_counter) {
     g_owned_config.practice_counter[0]=0;g_owned_config.practice_counter[1]=dummy_counter;
 #else
     (void)dummy_counter;
+#endif
+}
+void t3_move_probe_set_rules(unsigned to_win,unsigned round_frames,int infinite,int guard) {
+#if !defined(T3_BALL_PROGRAM)
+    g_rules_to_win=(uint8_t)(to_win>=1u&&to_win<=5u?to_win:2u);
+    g_rules_round_frames=(uint16_t)(round_frames?round_frames:2400u);
+    g_rules_infinite=(uint8_t)(infinite!=0);
+    g_rules_guard=(uint8_t)(guard!=0);
+#else
+    (void)to_win;(void)round_frames;(void)infinite;(void)guard;
 #endif
 }
 void t3_move_probe_set_cpu(uint8_t mask,uint16_t difficulty,uint8_t level) {

@@ -15,6 +15,7 @@
 #include "practice_data.h"
 #include "practice_menu.h"
 #include "pause_menu.h"
+#include "game_options.h"
 #include "practice_keys.h"
 #include "practice_signal.h"
 #include "practice_commands.h"
@@ -424,6 +425,15 @@ static uint8_t g_show_profiler;
 #endif
 /* OPTION MODE's music switch, and the readings of the hardware report. */
 static uint8_t g_music_off;
+/* GAME OPTION of this session, from the boot argument (the menu saves it; see options_save.h). Tekken Ball keeps its
+ * own rules, so its build holds the defaults only: the Ball program is short of Work RAM High. */
+#if defined(T3_BALL_PROGRAM)
+static const t3_game_options_t g_options={T3_DIFFICULTY_MEDIUM,1,2,0,0,0,0,T3_BGM_ARRANGE,T3_SPEAKER_STEREO};
+#else
+static t3_game_options_t g_options;
+#endif
+/* The fight's music is off by the menu's switch or by GAME OPTION's BGM SELECT SILENT. */
+static int fight_music_off(void) {return g_music_off || g_options.bgm==T3_BGM_SILENT;}
 static sat_result_t g_cdda_result,g_cd_status_result;
 static sat_cd_status_t g_cd_status;
 #if defined(T3_ADX_MUSIC)
@@ -1113,10 +1123,23 @@ static t3_practice_settings_t practice_settings(const sat_pad_state_t* pad1) {
         .replay=g_pmenu.replay_setting};
 }
 
+/* GAME OPTION applies to the fights of the modes that take it: not practice, Tekken Ball or the demonstration. */
+static int options_apply(void) {return !g_demo && !g_practice && !(g_menu_flags&ARG_BALL);}
+#if defined(T3_BALL_PROGRAM)
+static void apply_rules(void) {}   /* Tekken Ball's rules are its own; the option code stays out of its Work RAM High */
+#else
+static int timer_infinite(void) {return options_apply() && t3_game_options_infinite(&g_options);}
+static void apply_rules(void) {
+    if(!options_apply()) {t3_move_probe_set_rules(2u,0u,0,0);return;}
+    t3_move_probe_set_rules(t3_game_options_rounds(&g_options),t3_game_options_round_frames(&g_options),
+                            timer_infinite(),g_options.guard_damage);
+}
+#endif
 static void choose_cpu(const sat_pad_state_t* pad1) {
 #if !defined(T3_DEMO_CPU_MASK)
 #define T3_DEMO_CPU_MASK 3u
 #endif
+    apply_rules();
     if(g_demo) {t3_move_probe_set_cpu(T3_DEMO_CPU_MASK,1u,5u);return;}
     t3_move_probe_set_practice(g_practice);
     if(g_practice) {
@@ -1138,7 +1161,7 @@ static void choose_cpu(const sat_pad_state_t* pad1) {
         uint8_t level=g_ladder?t3_arcade_level(g_arcade_stage):(uint8_t)(4u+g_arcade_stage);
         if(g_run_mode==T3_RUN_SURVIVAL)level=t3_survival_level(g_wins);
         else if(g_run_mode==T3_RUN_TIME_ATTACK)level=t3_time_attack_level(g_wins);
-        t3_move_probe_set_cpu(human2?0u:2u,1u,level);
+        t3_move_probe_set_cpu(human2?0u:2u,options_apply()?g_options.difficulty:1u,level);
     }
 #endif
 }
@@ -1301,10 +1324,13 @@ static int command_view_line(void* context,unsigned column,unsigned index,const 
 
 static void restart_program(uint8_t phase) {
     sat_cdfs_volume_t* volume;
-    const uint8_t arg[BOOT_ARG_BYTES]={phase,(uint8_t)(g_picks[0]|g_costumes[0]<<ARG_COSTUME_SHIFT),
+    uint8_t arg[BOOT_ARG_BYTES]={phase,(uint8_t)(g_picks[0]|g_costumes[0]<<ARG_COSTUME_SHIFT),
         (uint8_t)(g_picks[1]|g_costumes[1]<<ARG_COSTUME_SHIFT),g_arcade_stage,(uint8_t)(g_show_profiler|(g_practice<<1)|(g_run_mode<<2)|(g_music_off<<4)|g_menu_flags),
         g_wins,(uint8_t)(g_run_seconds>>8),(uint8_t)g_run_seconds,g_seed[0],g_seed[1],g_seed[2],g_seed[3],
-        g_ladder,g_carry[0],g_carry[1],g_carry[2]};
+        g_ladder,g_carry[0],g_carry[1],g_carry[2],0,0};
+#if !defined(T3_BALL_PROGRAM)
+    t3_game_options_pack(&g_options,arg+ARG_OPTIONS);
+#endif
 #if defined(T3_ADX_MUSIC)
     if(g_adx_on)t3_adx_music_stop();   /* the next program reads the drive through its own scheduler-free path */
 #endif
@@ -1481,6 +1507,9 @@ static void enter_fight_phase(void) {
 #endif
 
         g_run_mode=(arg[4]>>2)&3u;g_music_off=(arg[4]>>4)&1u;g_menu_flags=arg[4]&0xE0u;g_wins=arg[5];g_run_seconds=(uint16_t)((arg[6]<<8)|arg[7]);
+#if !defined(T3_BALL_PROGRAM)
+        t3_game_options_unpack(arg+ARG_OPTIONS,&g_options);
+#endif
         __builtin_memcpy(g_seed,arg+ARG_SEED,sizeof g_seed);
         g_ladder=arg[ARG_LADDER];
         __builtin_memcpy(g_carry,arg+ARG_CARRY_WINS,sizeof g_carry);
@@ -1520,7 +1549,7 @@ static void enter_fight_phase(void) {
 
                 /* FUN_800B0E78 uses the low bits of the video frame counter,
                  * then raises the level as the CPU runs out of members. */
-                int difficulty = 1;
+                int difficulty = options_apply()?g_options.difficulty:1;
                 int cpu_level = difficulty + 3 + (int)(sat_field_count() & 3u);
 
                 /* FUN_800B0E78 increases the level as the CPU runs out of members. */
@@ -2188,7 +2217,8 @@ static void draw_hud(void) {
 #if defined(T3_BALL_PROGRAM)
     SAT_PANIC_IF_ERROR(t3_original_hud_timer_infinite(t3_original_hud_x(169),1));   /* Tekken Ball plays without a time limit */
 #else
-    SAT_PANIC_IF_ERROR(t3_original_hud_timer((game->timer + 59u) / 60u,t3_original_hud_x(169),1));
+    if(timer_infinite())SAT_PANIC_IF_ERROR(t3_original_hud_timer_infinite(t3_original_hud_x(169),1));
+    else SAT_PANIC_IF_ERROR(t3_original_hud_timer((game->timer + 59u) / 60u,t3_original_hud_x(169),1));
 #endif
     if(!g_practice && !ball_hidden) {
 #if defined(T3_FIGHTER_PACKS) && !defined(T3_BALL_PROGRAM)
@@ -3060,7 +3090,7 @@ int main(void) {
 #endif
     loading_frame(BOOT_READY, "READY");
     /* A failed start is shown by the report: the fight runs without music. */
-    if(!g_music_off && !SCENE_ON())g_cdda_result=start_fight_music();
+    if(!fight_music_off() && !SCENE_ON())g_cdda_result=start_fight_music();
 #if defined(T3_SLAVE_SIMULATION)
     for(unsigned stack_byte=0;stack_byte<sizeof(g_t3_simulation_stack);++stack_byte)
         g_t3_simulation_stack[stack_byte]=0xA5u;
@@ -3277,7 +3307,7 @@ int main(void) {
              * frames. START skips the scene. Then the fight reloads against True Ogre with the score kept. */
             const unsigned frame=t3_move_probe_scene_frame();
             static uint8_t music_started;
-            if(frame>=2u && !music_started && !g_music_off) {   /* the script's music event at frame 2: track 5 */
+            if(frame>=2u && !music_started && !fight_music_off()) {   /* the script's music event at frame 2: track 5 */
                 music_started=1;g_cdda_result=t3_stage_cdda_start(5u);
             }
             const int16_t white=(int16_t)(frame<192u?0:frame>=256u?255:(int)(frame-192u)*4);
@@ -3371,7 +3401,7 @@ int main(void) {
             if(g_adx_on)t3_adx_music_service();
             else
 #endif
-            if(!g_music_off)t3_stage_cdda_mix();
+            if(!fight_music_off())t3_stage_cdda_mix();
             if(!SCENE_ON())t3_sfx_round_update();
             spark_events(events,count);
         }

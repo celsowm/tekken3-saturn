@@ -92,6 +92,9 @@ typedef struct {
     const uint8_t* throw_victim_slots;size_t throw_victim_slots_size;
     const uint8_t* reversal_lists;size_t reversal_lists_size;
     uint8_t chip_enabled,collapse_on_ko;
+    /* GAME OPTION: rounds to win (0 means 2) and the round's timer in frames (0 means 2400). */
+    uint8_t to_win;
+    uint16_t round_frames;
     uint8_t practice; /* mode 5: fight->practice, hits do no damage (HitApply) */
     uint8_t practice_counter[2]; /* practice's COUNTER ATTACKS per defender: a clean hit outside a reaction counts as a counter hit */
     uint8_t ball_court; /* mode 7, Tekken Ball: the court's bounds replace the arena's (psx_body.c t3_psx_arena_bounds_ball) */

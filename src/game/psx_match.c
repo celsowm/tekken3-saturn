@@ -1125,6 +1125,8 @@ int t3_psx_match_init(t3_psx_match_t* out,const t3_psx_match_config_t* config) {
     t3_psx_round_init(&n.round);
     n.flow=(t3_psx_round_flow_t){.state=T3_ROUND_FIGHT,.played=1,.timer=2400,
         .input={1,1},.camera=2,.to_win=2,.max_rounds=3,.human_mask=3,.draw_wins=1};
+    if(config->to_win) {n.flow.to_win=config->to_win;n.flow.max_rounds=2*config->to_win-1;}
+    if(config->round_frames)n.flow.timer=config->round_frames;
     if(config->team_bout) {
         n.flow.to_win=1;n.flow.max_rounds=1;
         n.flow.human_mask=config->team_human_mask;
@@ -1595,7 +1597,7 @@ static int place_original_round(t3_psx_match_t* n,int first) {
     t3_psx_round_flow_t* r=&n->flow;
     if(r->match_result || r->played>=9)return 0;
     ++r->played;r->frame=r->counter=0;r->no_damage=0;
-    if(!(n->config->start_force && FORCE_RESUME(n)))r->timer=2400;
+    if(!(n->config->start_force && FORCE_RESUME(n)))r->timer=n->config->round_frames?n->config->round_frames:2400;
     n->input_frame_seen=0;
     for(unsigned i=0;i<T3_PSX_FIGHTERS;++i)t3_psx_hud_bar_reset(&n->hud_bars[i]);
     r->camera=r->freeze=r->input[0]=r->input[1]=r->result=0;

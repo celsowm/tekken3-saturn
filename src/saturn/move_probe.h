@@ -28,6 +28,9 @@ sat_result_t t3_move_probe_owned_step(t3_input_t p0,t3_input_t p1,t3_match_t* vi
  * and level; they apply at the next reset. Builds without the private AI
  * tables have no CPU opponent (mask 0). */
 void t3_move_probe_set_cpu(uint8_t mask,uint16_t difficulty,uint8_t level);
+/* GAME OPTION for the next owned match reset: rounds to win (1 to 5), the round's timer in frames, infinite time
+ * (the timer stands still) and guard damage (chip). The defaults are the original's 2 rounds, 2400 frames, no chip. */
+void t3_move_probe_set_rules(unsigned to_win,unsigned round_frames,int infinite,int guard);
 /* Team bout state used for the next owned match reset. */
 void t3_move_probe_team_bout(uint8_t human_mask,uint8_t health_side,int32_t health);
 int32_t t3_move_probe_team_health(unsigned side);

@@ -17,6 +17,8 @@
 #include "arcade_ladder.h"
 #include "unlocks.h"
 #include "unlock_save.h"
+#include "options_save.h"
+#include "game_options.h"
 #include "boot_arg.h"
 #if defined(T3_BALL_PROGRAM)
 #include "ball_flow.h"
@@ -94,6 +96,7 @@ static uint16_t g_port_pal[2][PORT_PAL_WORDS];
 /* Every portrait is read up front: the select music plays from the same disc, and a data read stops it. */
 static uint8_t g_port_cache[SILHOUETTE+1][PORT_FILE] __attribute__((section(".wram_l"),aligned(4)));
 static uint8_t g_arg[BOOT_ARG_BYTES]={PHASE_SELECT,0,1};
+static t3_game_options_t g_options;   /* GAME OPTION: loaded from the backup, sent to each fight in g_arg */
 /* The arcade ladder player's costume: g_arg holds bare ids, and start_program adds the costumes (boot_arg.h). */
 static uint8_t g_costume;
 /* The unlocked characters and the arcade statistics (unlocks.h), read from the internal backup at start-up. */
@@ -301,6 +304,7 @@ static void team_vs_overlay(void);
 
 /* Under a faded-out screen: the VS screen goes up and stays up while 0.BIN is read. */
 static void start_program(const char* program) {
+    t3_game_options_pack(&g_options,g_arg+ARG_OPTIONS);   /* the fight reads GAME OPTION from the argument */
     if((g_arg[ARG_FLAGS]&(ARG_TEAM|ARG_BALL))==ARG_TEAM) {
         uint8_t packet[BOOT_ARG_BYTES+sizeof g_team_handoff];
         __builtin_memcpy(packet,g_arg,BOOT_ARG_BYTES);
@@ -384,6 +388,15 @@ static int dx(int x);
 static void text(unsigned set,const char* s,int bg_cx,int y) {
     (void)sat_ascii_font_draw_text_screen_centered_indexed8(&g_font[set],s,dx(bg_cx*2),y,14,0,0);
 }
+
+/* GAME OPTION (modes.md "Options"): the labels and the values in the order the page wraps through them. */
+static const char* const g_option_labels[T3_OPT_ITEMS]={"DIFFICULTY LEVEL","FIGHT COUNT","ROUND TIME",
+    "CHARACTER CHANGE AT CONTINUE","GUARD DAMAGE","SELECT CURSOR HOLD","QUICK SELECT","BGM SELECT","SPEAKER OUT"};
+static const char* const g_option_values[T3_OPT_ITEMS][T3_ROUND_TIME_VALUES]={
+    {"EASY","MEDIUM","HARD"},{"1","2","3","4","5"},{"20 SEC","30 SEC","40 SEC","50 SEC","60 SEC","INFINITY"},
+    {"NO","YES"},{"NO","YES"},{"NO","YES"},{"NO","YES"},{"ARRANGE","ARCADE","SILENT"},{"MONO","STEREO"}};
+/* The page's layout in the screen's own units: labels left of centre, values right of it, 30 apart from y 120. */
+enum { GAME_LABEL_X=120, GAME_VALUE_X=290, GAME_FIRST_Y=120, GAME_PITCH=30 };
 
 /* The strings in the original fonts (TEXT.BIN, scripts/pack_menu_art.py): glyph codes ready for the
  * sprite bank, one group per screen. A picture is drawn 2 dots per texel across and 1:1 down: a
@@ -740,7 +753,8 @@ title:
 menu:;
     {
         /* The ring of modes around the selected row, 26 dots apart (the original's 28 of 480). */
-        unsigned selected=0,idle=0,option=0,option_row=0,leaving=0;
+        unsigned selected=0,idle=0,option=0,option_row=0,leaving=0,game_row=0;
+        uint8_t game_before[T3_GAME_OPTIONS_BYTES];
         backdrop_show(1);
         fade(0);
         for(;;) {
@@ -756,16 +770,60 @@ menu:;
                 goto title;
             }
             rect(0,296,SCREEN_W,SCREEN_H-296,CODE_BLACK);
+            if(option==2) {
+                /* GAME OPTION: the nine settings. Up and down move, left and right (or A, X) change the value;
+                 * B or Start goes back to OPTION MODE, and the settings are kept when they changed. */
+                const unsigned press=pads.pad[0].pressed;
+                rect(0,0,SCREEN_W,SCREEN_H,CODE_BLACK);
+                text(2,"GAME OPTION",MENU_BG_W/2,66);
+                for(unsigned item=0;item<T3_OPT_ITEMS;++item) {
+                    const int y=GAME_FIRST_Y+(int)item*GAME_PITCH;
+                    const unsigned on=item==game_row;
+                    if(on)rect(48,y-12,SCREEN_W-96,24,((g_now/16u)&1u)?CODE_BAR:CODE_BAR_EDGE);
+                    text(on?0:1,g_option_labels[item],GAME_LABEL_X,y);
+                    text(on?0:1,g_option_values[item][*t3_game_options_field(&g_options,item)],GAME_VALUE_X,y);
+                }
+                text(1,"LEFT AND RIGHT CHANGE   B BACK",MENU_BG_W/2,430);
+                if(press&SAT_PAD_UP) {game_row=game_row?game_row-1u:T3_OPT_ITEMS-1u;sfx(SFX_UPDOWN);}
+                if(press&SAT_PAD_DOWN) {game_row=(game_row+1u)%T3_OPT_ITEMS;sfx(SFX_UPDOWN);}
+                if(press&(SAT_PAD_LEFT|SAT_PAD_RIGHT|SAT_PAD_A|SAT_PAD_X)) {
+                    uint8_t* field=t3_game_options_field(&g_options,game_row);
+                    const unsigned count=t3_game_options_values(game_row);
+                    *field=(uint8_t)((press&SAT_PAD_LEFT)?(*field+count-1u)%count:(*field+1u)%count);
+                    sfx(SFX_CONFIRM);
+                }
+                if(press&(SAT_PAD_B|SAT_PAD_START)) {
+                    uint8_t after[T3_GAME_OPTIONS_BYTES];
+                    t3_game_options_pack(&g_options,after);
+                    if(after[0]!=game_before[0] || after[1]!=game_before[1])
+                        (void)t3_options_save_store(&g_options,g_save_workspace,sizeof g_save_workspace);
+                    option=1;
+                    idle=0;
+                }
+                frame_end();
+                continue;
+            }
             if(option) {
+                /* OPTION MODE: GAME OPTION, then the debug and music switches. */
                 text(2,"OPTION MODE",MENU_BG_W/2,330);
-                text(option_row==0?0:1,g_arg[4]&ARG_DEBUG?"DEBUG: ON":"DEBUG: OFF",MENU_BG_W/2,362);
-                text(option_row==1?0:1,g_arg[4]&ARG_MUSIC_OFF?"MUSIC: OFF":"MUSIC: ON",MENU_BG_W/2,386);
-                if(pads.pad[0].pressed&(SAT_PAD_UP|SAT_PAD_DOWN))option_row^=1u;
-                if(pads.pad[0].pressed&(SAT_PAD_LEFT|SAT_PAD_RIGHT|SAT_PAD_A|SAT_PAD_X))
-                    g_arg[4]^=option_row?ARG_MUSIC_OFF:ARG_DEBUG;
-                if(pads.pad[0].pressed&(SAT_PAD_B|SAT_PAD_START)) {
+                text(option_row==0?0:1,"GAME OPTION",MENU_BG_W/2,362);
+                text(option_row==1?0:1,g_arg[4]&ARG_DEBUG?"DEBUG: ON":"DEBUG: OFF",MENU_BG_W/2,386);
+                text(option_row==2?0:1,g_arg[4]&ARG_MUSIC_OFF?"MUSIC: OFF":"MUSIC: ON",MENU_BG_W/2,410);
+                const unsigned press=pads.pad[0].pressed;
+                if(press&SAT_PAD_UP)option_row=option_row?option_row-1u:2u;
+                if(press&SAT_PAD_DOWN)option_row=(option_row+1u)%3u;
+                if(press&SAT_PAD_B) {
                     option=0;
                     idle=0;
+                } else if((press&(SAT_PAD_A|SAT_PAD_START)) && option_row==0) {
+                    option=2;
+                    game_row=0;
+                    t3_game_options_pack(&g_options,game_before);
+                } else if(press&SAT_PAD_START) {
+                    option=0;
+                    idle=0;
+                } else if(press&(SAT_PAD_LEFT|SAT_PAD_RIGHT|SAT_PAD_A|SAT_PAD_X) && option_row) {
+                    g_arg[4]^=option_row==1?ARG_DEBUG:ARG_MUSIC_OFF;
                 }
                 frame_end();
                 continue;
@@ -1641,7 +1699,9 @@ static void ladder_start(void) {
 
 static void select_flow(uint8_t picks[2],int ladder,int force) {
     pads_t pads;
-    t3_select_cursor_t cursor[2]={t3_select_find_unlocked(picks[0],g_unlocks.unlocked),t3_select_find_unlocked(picks[1],g_unlocks.unlocked)};
+    /* SELECT CURSOR HOLD keeps each cursor on its last pick; otherwise it starts on the first character. */
+    t3_select_cursor_t cursor[2]={t3_select_find_unlocked(g_options.cursor_hold?picks[0]:0u,g_unlocks.unlocked),
+                                  t3_select_find_unlocked(g_options.cursor_hold?picks[1]:0u,g_unlocks.unlocked)};
     /* A ladder is one player's even with a second pad: port 2 joins only as a challenger. */
     const unsigned run=(g_arg[ARG_FLAGS]>>2)&3u;
     int two=0;
@@ -2440,6 +2500,8 @@ int main(void) {
     T3TRACE("SAVE UNLOCK READ",g_arg[0]);
     { const sat_result_t unlocked=t3_unlock_save_load(&g_unlocks,g_save_workspace,sizeof g_save_workspace);
       T3TRACE("SAVE UNLOCK RC",unlocked); (void)unlocked; }
+    { const sat_result_t options=t3_options_save_load(&g_options,g_save_workspace,sizeof g_save_workspace);
+      (void)options; }
 #if defined(T3_UNLOCK_PROBE_CLEARED)
     g_unlocks.cleared|=T3_UNLOCK_PROBE_CLEARED;   /* test builds: earlier clears, so the next one reaches a late step */
 #endif
@@ -2618,7 +2680,12 @@ int main(void) {
 #endif
         start_fight();
     }
-    select_flow(&g_arg[1],((g_arg[4]>>2)&3u)==T3_RUN_ARCADE && !(g_arg[4]&(ARG_PRACTICE|ARG_VERSUS)) &&
+    if((g_arg[ARG_LADDER]&(LADDER_ON|LADDER_RETRY))==(LADDER_ON|LADDER_RETRY) && !g_options.character_change) {
+        /* CONTINUE with CHARACTER CHANGE AT CONTINUE off: the same fight starts again with the same fighters. */
+        g_arg[ARG_LADDER]=LADDER_ON;
+        g_arg[0]=PHASE_FIGHT;
+        start_fight();
+    } else select_flow(&g_arg[1],((g_arg[4]>>2)&3u)==T3_RUN_ARCADE && !(g_arg[4]&(ARG_PRACTICE|ARG_VERSUS)) &&
         !(g_arg[ARG_LADDER]&LADDER_CHALLENGE),0);
     g_arg[0]=PHASE_FIGHT;
     start_fight();
