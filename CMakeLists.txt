@@ -1166,9 +1166,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         message(FATAL_ERROR "T3_STAGE_MASTER_MIN_DEFERRED must be 0..6")
     endif()
     target_compile_definitions(tekken3_saturn PRIVATE T3_STAGE_MASTER_MIN_DEFERRED=${T3_STAGE_MASTER_MIN_DEFERRED})
-    # W4.2 prototype, the other direction: at or below this many deferred ticks
-    # the Slave leaves the stage to the Master (0 disables).
-    set(T3_STAGE_SLAVE_SKIP_DEFERRED "0" CACHE STRING "The Slave leaves the stage below or at this deferred-tick count")
+    # At or below this many deferred ticks the Slave leaves the stage to the
+    # Master (0 disables). 6 is every image: the Slave is the bottleneck now and
+    # the Master waits ~34 ms per image (trip 6: 16.9 against 16.0 images/s).
+    # W4.2 rejected the policy in November, when the Master was the bottleneck.
+    set(T3_STAGE_SLAVE_SKIP_DEFERRED "6" CACHE STRING "The Slave leaves the stage below or at this deferred-tick count")
     if(NOT T3_STAGE_SLAVE_SKIP_DEFERRED MATCHES "^[0-6]$")
         message(FATAL_ERROR "T3_STAGE_SLAVE_SKIP_DEFERRED must be 0..6")
     endif()
