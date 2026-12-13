@@ -1710,7 +1710,16 @@ static sat_result_t simulation_wait_helping(sat_parallel_handle_t handle) {
         const sat_result_t st=sat_parallel_service();
         if(st!=SAT_OK)return st;
         if(sat_parallel_done(handle))return sat_parallel_wait(handle,SIMULATION_TIMEOUT);
+#if defined(T3_JOIN_PAUSE_TICKS)
+        /* Off the bus between checks: the FRT is on the chip, so the Slave's stores and line
+         * fills do not wait behind these reads. */
+        if(!t3_pose_helper_serve()) {
+            const uint16_t begin=sat_time_frc();
+            while((uint16_t)(sat_time_frc()-begin)<(uint16_t)(T3_JOIN_PAUSE_TICKS)) {}
+        }
+#else
         (void)t3_pose_helper_serve();
+#endif
         const uint16_t now=sat_time_frc();
         elapsed+=(uint16_t)(now-last);last=now;
         if(elapsed>=SIMULATION_TIMEOUT)return sat_parallel_wait(handle,SIMULATION_TIMEOUT);

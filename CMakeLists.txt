@@ -981,6 +981,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
             if(T3_POSE_HELPER_VERIFY)
                 target_compile_definitions(tekken3_fight PRIVATE T3_POSE_HELPER_VERIFY=1)
             endif()
+            # Candidate (docs/PERF_PLAN_2026-12-11.md, trip 4): between its checks for the Slave's end and
+            # for a pose job, the Master spins this many FRT ticks on the chip instead of reading shared
+            # memory past the cache without a pause. Empty: no pause.
+            set(T3_JOIN_PAUSE_TICKS "" CACHE STRING "Candidate: FRT ticks the waiting Master stays off the bus")
+            if(NOT T3_JOIN_PAUSE_TICKS STREQUAL "")
+                target_compile_definitions(tekken3_saturn PRIVATE T3_JOIN_PAUSE_TICKS=${T3_JOIN_PAUSE_TICKS})
+            endif()
         endif()
         # Hardware bench disc: the attract fight is measured from tick 600 to 4200 (one game minute, the same
         # fight on every variant) and a results page then stays on screen. The value is the page's label.
