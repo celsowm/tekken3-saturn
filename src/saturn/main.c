@@ -14,6 +14,7 @@
 
 #include "practice_data.h"
 #include "practice_menu.h"
+#include "pause_menu.h"
 #include "practice_keys.h"
 #include "practice_signal.h"
 #include "practice_commands.h"
@@ -1063,6 +1064,11 @@ static const uint8_t g_practice=0;   /* BALL.BIN has no Practice: its code and d
 static uint8_t g_practice;
 #endif
 static t3_practice_menu_t g_pmenu;
+/* The fight's own pause menu (modes.md, "Pause"); its COMMAND list reuses practice's list state. */
+#if !defined(T3_BALL_PROGRAM)   /* the Ball program is short of Work RAM High for the stack */
+static t3_pause_menu_t g_pause;
+static t3_practice_menu_t g_pause_list;
+#endif
 /* COMMAND LIST's text (scripts/extract_command_lists.py's C source, when the build has it). */
 extern const uint8_t t3_practice_command_blob[] __attribute__((weak));
 extern const uint32_t t3_practice_command_blob_size __attribute__((weak));
@@ -2021,6 +2027,39 @@ static void draw_hud(void) {
      * 354-width, y 66, on plates from four pixels outside the name, rows
      * y+9..y+19. */
     /* Practice has no round timer; its attack data (modes.md) shows in the debug font instead. */
+#if !defined(T3_BALL_PROGRAM)
+        if(g_pause.open && !g_practice) {
+            int drawn=0;
+            if(g_pause.command) {
+#if defined(T3_PRACTICE_FONT)
+                command_view_t cv={0};
+                uint32_t size;
+                cv.blob=command_blob(&size);cv.size=size;
+                cv.character[0]=g_picks[0];cv.character[1]=g_picks[1];
+                t3_practice_menu_view_t view={.menu=&g_pause_list,.player_name={t3_fighter_name(g_picks[0]),t3_fighter_name(g_picks[1])},
+                    .command_line=command_view_line,.context=&cv};
+                if(cv.blob)view.column[0]=(t3_practice_command_column_t){1u,g_pause_list.command_count[0],g_pause_list.command_cursor,g_picks[0],g_pause_list.command_offset};
+                drawn=t3_practice_menu_draw(&view);
+#endif
+            } else {
+#if defined(T3_PRACTICE_FONT)
+                drawn=t3_pause_menu_draw(&g_pause,(unsigned)(sat_field_count()>>5)&1u);
+#endif
+            }
+            if(!drawn && !g_pause.command) {   /* without PFONT.BIN: the items in the debug font */
+                static const char* const PAUSE_ITEMS[T3_PAUSE_ITEMS]={"CANCEL","COMMAND","RESET"};
+                SAT_PANIC_IF_ERROR(sat_hud_text(&g_hud,"PAUSE",60,88));
+                for(unsigned r=0;r<T3_PAUSE_ITEMS;++r) {
+                    char line[16]="  ";
+                    unsigned n=2;
+                    for(const char* c=PAUSE_ITEMS[r];*c && n<14u;++c)line[n++]=*c;
+                    line[n]=0;
+                    if(r==g_pause.cursor)line[0]='>';
+                    SAT_PANIC_IF_ERROR(sat_hud_text(&g_hud,line,60,100+12*(int)r));
+                }
+            }
+        }
+#endif
     if(g_practice) {
         /* modes.md Practice HUD: TOTAL DMG for each side (columns 23 and 1), the last hit's DMG and share, and the
          * combo counter, in the debug font until the original's fonts cover digits. */
@@ -2983,11 +3022,13 @@ int main(void) {
 #if defined(T3_BALL_PROGRAM)
     SAT_PANIC_IF_ERROR(t3_ball_hud_art_init(g_faces,sizeof g_faces));
 #endif
-#if defined(T3_PRACTICE_ICONS)
-    if(g_practice)(void)t3_practice_icons_init(g_faces,sizeof g_faces);   /* without the file or the room the key display stays text */
+#if defined(T3_PRACTICE_ICONS) && !defined(T3_BALL_PROGRAM)
+    /* the key display, and the COMMAND list of the fight's pause menu (modes.md, "Pause") */
+    (void)t3_practice_icons_init(g_faces,sizeof g_faces);   /* without the file or the room the list stays text */
 #endif
-#if defined(T3_PRACTICE_FONT)
-    if(g_practice)(void)t3_practice_font_init(g_faces,sizeof g_faces);    /* likewise the HUD text stays in the debug font */
+#if defined(T3_PRACTICE_FONT) && !defined(T3_BALL_PROGRAM)
+    /* likewise the HUD text stays in the debug font; the fight's pause menu uses this font too (modes.md, "Pause") */
+    (void)t3_practice_font_init(g_faces,sizeof g_faces);
 #endif
 #if defined(T3_FIGHTER_PACKS)
     SAT_PANIC_IF_ERROR(t3_original_hud_load_names(g_faces,sizeof g_faces));
@@ -3175,6 +3216,49 @@ int main(void) {
             pad0.pressed&=(uint16_t)~SAT_PAD_START;
         }
 #endif
+#if defined(T3_FIGHTER_PACKS) && (!defined(T3_BOOT_FIGHTER_0) || defined(T3_BOOT_PRACTICE)) && !defined(T3_BALL_PROGRAM)
+        if(!g_practice && !(g_menu_flags&ARG_BALL)) {
+            /* START from an active player pauses during a round (modes.md, "Pause"); while it is open the pausing pad
+             * drives the menu and the fight stands still (ticks = 0 below). */
+            /* the round in progress: RoundFlow state 1 (the READY countdown is state 0) */
+            const unsigned in_round=!g_game.match_done && !g_game.round_done && !g_game.round_pause &&
+                t3_move_probe_round_value(0)!=0 && t3_move_probe_round_value(1)==1;
+            if(!g_pause.open) {
+                if(in_round && ((pad0.pressed|pad1.pressed)&SAT_PAD_START)) {
+                    t3_pause_menu_open(&g_pause,(pad0.pressed&SAT_PAD_START)?0u:1u);
+                    g_pause_list.command_open=0;
+                    pad0.pressed&=(uint16_t)~SAT_PAD_START;pad1.pressed&=(uint16_t)~SAT_PAD_START;
+                }
+            } else {
+                const sat_pad_state_t* who=g_pause.who?&pad1:&pad0;
+                unsigned keys=0,list=0;
+                if(who->pressed&SAT_PAD_UP){keys|=T3_PAUSE_UP;list|=T3_PM_UP;}
+                if(who->pressed&SAT_PAD_DOWN){keys|=T3_PAUSE_DOWN;list|=T3_PM_DOWN;}
+                if(who->pressed&SAT_PAD_LEFT)list|=T3_PM_LEFT;
+                if(who->pressed&SAT_PAD_RIGHT)list|=T3_PM_RIGHT;
+                if(who->pressed&(SAT_PAD_A|SAT_PAD_B|SAT_PAD_C|SAT_PAD_X|SAT_PAD_Y|SAT_PAD_Z|SAT_PAD_START)) {
+                    keys|=T3_PAUSE_OK;list|=T3_PM_OK;
+                }
+                if(g_pause.command) {
+                    (void)t3_practice_menu_step(&g_pause_list,list);
+                    if(!g_pause_list.command_open)t3_pause_menu_command_done(&g_pause);
+                } else {
+                    const unsigned way=t3_pause_menu_step(&g_pause,keys);
+                    if(way==T3_PAUSE_COMMAND_LIST) {
+                        uint32_t size;const uint8_t* blob=command_blob(&size);
+                        g_pause_list.command_count[0]=(uint16_t)(blob?t3_practice_command_count(blob,size,g_picks[0]):0u);
+                        g_pause_list.command_open=1;g_pause_list.command_cursor=0;g_pause_list.command_offset=0;
+                    }
+#if !defined(T3_BOOT_FIGHTER_0)
+                    if(way==T3_PAUSE_LEAVE)restart_program(PHASE_MENU);
+#else
+                    (void)way;
+#endif
+                }
+                pad0.pressed=pad0.held=pad1.pressed=pad1.held=0;
+            }
+        }
+#endif
 #if defined(T3_FIGHTER_PACKS) && !defined(T3_BOOT_FIGHTER_0)
 #if !defined(T3_BENCH)   /* the bench keeps its fight and then its page */
         if(g_demo && (pad0.pressed || pad1.pressed || g_game.match_done || ++g_demo_ticks>5400u))
@@ -3304,6 +3388,9 @@ int main(void) {
         hz = sat_video_refresh_hz();
         ticks = t3_tick_clock_advance(&g_tick_clock,elapsed,hz,T3_HZ);
         if(g_practice && g_pmenu.open)ticks=0;
+#if !defined(T3_BALL_PROGRAM)
+        if(g_pause.open)ticks=0;   /* the fight stands still while its pause menu is open */
+#endif
 #if defined(T3_BENCH)
         if(g_bench_state==2u)ticks=0;   /* the page holds the last image */
 #endif

@@ -6,6 +6,7 @@
 #define T3_PRACTICE_HUD_H
 #include "move_probe.h"
 #include "practice_menu.h"
+#include "pause_menu.h"
 
 typedef struct {
     const t3_practice_state_t* state;
@@ -31,4 +32,6 @@ typedef struct {
     void* context;
 } t3_practice_menu_view_t;
 int t3_practice_menu_draw(const t3_practice_menu_view_t* view);
+/* The fight's pause menu (pause_menu.h): its box and items; 0 when the font is not loaded. */
+int t3_pause_menu_draw(const t3_pause_menu_t* m,unsigned blink);
 #endif

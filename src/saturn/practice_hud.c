@@ -304,3 +304,20 @@ int t3_practice_menu_draw(const t3_practice_menu_view_t* view) {
     }
     return 1;
 }
+
+/* The fight's pause menu (modes.md, "Pause"): the dark blue box at (148, 100) in its grey frame, the title
+ * `1P PAUSE` or `2P PAUSE` at the side (blinking with bit 5 of the frame counter), and CANCEL, COMMAND, RESET
+ * centred on x 184 from y 104, 20 apart: colour 2 on the cursor, else 6. Returns 0 without the font. */
+int t3_pause_menu_draw(const t3_pause_menu_t* m,unsigned blink) {
+    if(!t3_practice_font_ready())return 0;
+    static const char* const ITEMS[T3_PAUSE_ITEMS]={"CANCEL","COMMAND","RESET"};
+    panel(147,98,74,69,SAT_RGB555(28,28,28));
+    panel(148,100,72,65,SAT_RGB555(0,2,6));
+    if(blink)t3_practice_font_text(1,5,m->who?"2P PAUSE":"1P PAUSE",m->who?184:32,120);
+    for(unsigned i=0;i<T3_PAUSE_ITEMS;++i) {
+        unsigned length=0;
+        while(ITEMS[i][length])++length;
+        t3_practice_font_text(0,i==m->cursor?2u:6u,ITEMS[i],184-(int)length*9/2,104+20*(int)i);
+    }
+    return 1;
+}

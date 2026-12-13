@@ -27,7 +27,7 @@ target_sources(tekken3_fight PRIVATE src/game/psx_ai.c src/game/psx_ai_game.c sr
 set_source_files_properties(src/game/ball_rules.c src/game/ball_game.c src/game/ball_flow.c src/game/ball_hud.c src/game/ball_ai.c PROPERTIES COMPILE_OPTIONS "-Os")
 target_sources(tekken3_fight PRIVATE src/game/psx_camera.c src/game/psx_match_camera.c src/game/select_grid.c src/game/run_rules.c src/game/run_records.c src/game/name_entry.c
     src/game/arcade_ladder.c src/game/unlocks.c)
-target_sources(tekken3_fight PRIVATE src/game/stage_backdrop.c src/game/stage_floor_center.c src/game/stage_rules.c src/game/practice_data.c src/game/practice_dummy.c src/game/practice_menu.c src/game/practice_keys.c src/game/practice_signal.c src/game/practice_guide.c src/game/practice_replay.c src/game/practice_commands.c)
+target_sources(tekken3_fight PRIVATE src/game/stage_backdrop.c src/game/stage_floor_center.c src/game/stage_rules.c src/game/practice_data.c src/game/practice_dummy.c src/game/practice_menu.c src/game/pause_menu.c src/game/practice_keys.c src/game/practice_signal.c src/game/practice_guide.c src/game/practice_replay.c src/game/practice_commands.c)
 target_sources(tekken3_fight PRIVATE src/game/tick_clock.c)
 # Most fields one image may catch up; below 60/N images/s the game plays slower.
 set(T3_CATCH_UP_FIELDS "6" CACHE STRING "Most fields of game time one image catches up")
@@ -66,7 +66,7 @@ add_library(tekken3_fight_force STATIC
     src/game/psx_ai.c src/game/psx_ai_game.c src/game/ball_rules.c src/game/ball_flow.c src/game/ball_progress.c src/game/ball_hud.c src/game/ball_game.c src/game/ball_backdrop.c src/game/ball_ai.c src/game/ball_pose.c src/game/ball_light.c
     src/game/psx_camera.c src/game/psx_match_camera.c src/game/select_grid.c src/game/run_rules.c
         src/game/arcade_ladder.c src/game/unlocks.c
-    src/game/stage_backdrop.c src/game/stage_floor_center.c src/game/stage_rules.c src/game/practice_data.c src/game/practice_dummy.c src/game/practice_menu.c src/game/practice_keys.c src/game/practice_signal.c src/game/practice_guide.c src/game/practice_replay.c src/game/practice_commands.c
+    src/game/stage_backdrop.c src/game/stage_floor_center.c src/game/stage_rules.c src/game/practice_data.c src/game/practice_dummy.c src/game/practice_menu.c src/game/pause_menu.c src/game/practice_keys.c src/game/practice_signal.c src/game/practice_guide.c src/game/practice_replay.c src/game/practice_commands.c
     src/game/tick_clock.c
     src/game/psx_local_pose.c
     src/game/psx_hud_bar.c
@@ -3077,6 +3077,10 @@ else()
         target_link_libraries(test_practice_menu PRIVATE tekken3_fight)
         target_compile_options(test_practice_menu PRIVATE -Wall -Wextra -Werror -UNDEBUG)
         add_test(NAME practice_pause_menu COMMAND test_practice_menu)
+        add_executable(test_pause_menu tests/test_pause_menu.c)
+        target_link_libraries(test_pause_menu PRIVATE tekken3_fight)
+        target_compile_options(test_pause_menu PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+        add_test(NAME fight_pause_menu COMMAND test_pause_menu)
         add_executable(test_practice_keys tests/test_practice_keys.c)
         target_link_libraries(test_practice_keys PRIVATE tekken3_fight)
         target_compile_options(test_practice_keys PRIVATE -Wall -Wextra -Werror -UNDEBUG)
