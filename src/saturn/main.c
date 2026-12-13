@@ -44,6 +44,14 @@ enum { T3_BENCH_KERNEL_PAGES=1 };
 enum { T3_BENCH_KERNEL_PAGES=0 };
 #define t3_bench_kernels_gate(on) ((void)0)
 #endif
+#include "bench_insn.h"
+#if defined(T3_BENCH_INSN)
+enum { T3_BENCH_INSN_PAGES=1 };
+#else
+enum { T3_BENCH_INSN_PAGES=0 };
+#define t3_bench_insn_run() SAT_OK
+#define t3_bench_insn_draw(hud) SAT_OK
+#endif
 #include "tick_clock.h"
 #if defined(T3_CAPTURE_INPUT_TAPE) || defined(T3_REPLAY_INPUT_TAPE)
 #include "input_tape.h"
@@ -2432,12 +2440,13 @@ static void bench_update(void) {
     g_bench_hz=sat_video_refresh_hz();
     t3_bench_kernels_gate(0);
     SAT_PANIC_IF_ERROR(t3_bench_probe_finish());   /* samplers off, then the memory costs */
+    SAT_PANIC_IF_ERROR(t3_bench_insn_run());       /* then what each instruction costs, on both CPUs */
     g_bench_state=2u;
     g_show_profiler=1u;   /* the page: draw_profiler */
 }
 
 static void draw_bench(void) {
-    enum { X=40,Y=28,ROW=14,PAGES=1+T3_BENCH_PROBE_PAGES+T3_BENCH_KERNEL_PAGES };
+    enum { X=40,Y=28,ROW=14,PAGES=1+T3_BENCH_PROBE_PAGES+T3_BENCH_KERNEL_PAGES+T3_BENCH_INSN_PAGES };
     /* The summary, then the probes' pages, 8 s each, in turn. */
     const unsigned page=(sat_field_count()/BENCH_PAGE_FIELDS)%PAGES;
     SAT_PANIC_IF_ERROR(sat_hud_value(&g_hud,"PAGINA ",page+1u,200,212));
@@ -2459,6 +2468,10 @@ static void draw_bench(void) {
         return;
     }
 #endif
+    if(T3_BENCH_INSN_PAGES && page==PAGES-1u) {
+        SAT_PANIC_IF_ERROR(t3_bench_insn_draw(&g_hud));
+        return;
+    }
     if(page) {
         SAT_PANIC_IF_ERROR(t3_bench_probe_draw(&g_hud,page-1u));
         return;

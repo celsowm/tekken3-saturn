@@ -1004,6 +1004,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
             target_compile_definitions(tekken3_fight PRIVATE T3_BENCH_KERNELS=1)
             target_sources(tekken3_saturn PRIVATE src/saturn/bench_kernels.c)
         endif()
+        # The bench's instruction page (src/saturn/bench_insn.h): what each SH-2 instruction kind costs on
+        # each CPU of the console (docs/PERF_PLAN_2026-12-11.md).
+        option(T3_BENCH_INSN "Bench disc: add the instruction cost page" OFF)
+        if(T3_BENCH_INSN AND NOT T3_BENCH STREQUAL "")
+            target_compile_definitions(tekken3_saturn PRIVATE T3_BENCH_INSN=1)
+            target_sources(tekken3_saturn PRIVATE src/saturn/bench_insn.c)
+            set_source_files_properties(src/saturn/bench_insn.c PROPERTIES COMPILE_OPTIONS "-Os")
+        endif()
         set(T3_DEFERRED_TICKS "" CACHE STRING "Test: ticks run during render (empty: 4)")
         if(NOT T3_DEFERRED_TICKS STREQUAL "")
             target_compile_definitions(tekken3_saturn PRIVATE T3_DEFERRED_TICKS=${T3_DEFERRED_TICKS})
@@ -2583,7 +2591,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         list(REMOVE_ITEM _t3_ball_defs T3_POSE_HELPER=1)
         # Nor for the Master's whole-actor path (36 bytes over with it).
         list(REMOVE_ITEM _t3_ball_defs T3_MASTER_WHOLE_ACTOR=1 T3_HIGH_WORK_BUFFERS=1)
-        list(FILTER _t3_ball_defs EXCLUDE REGEX "^T3_BENCH(_PROBE|_KERNELS)?=")   # the bench measures the attract fight only
+        list(FILTER _t3_ball_defs EXCLUDE REGEX "^T3_BENCH(_PROBE|_KERNELS|_INSN)?=")   # the bench measures the attract fight only
         set_property(TARGET tekken3_ball PROPERTY COMPILE_DEFINITIONS ${_t3_ball_defs})
         get_target_property(_t3_ball_link tekken3_ball LINK_OPTIONS)
         if(_t3_ball_link)

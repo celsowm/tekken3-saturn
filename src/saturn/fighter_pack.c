@@ -308,7 +308,7 @@ sat_result_t t3_fighter_pack_read(unsigned actor,unsigned section,uint32_t at,vo
 }
 
 uint8_t* t3_fighter_pack_arena(void) {return g_arena;}
-#if defined(T3_BENCH_PROBE)
+#if defined(T3_BENCH_PROBE) || defined(T3_BENCH_INSN)
 static uint32_t g_bench_arena_used;
 void* t3_fighter_pack_bench_arena_tail(uint32_t* bytes) {
     *bytes=g_bench_arena_used?arena_capacity()-g_bench_arena_used:0u;
@@ -353,7 +353,7 @@ sat_result_t t3_fighter_packs_load_banks(void) {
     if(g_pack_count==3u)g_pack[2].bank=g_pack[1].bank;
     g_arena_live_bytes=at;g_arena_loaded=1;
 #endif
-#if defined(T3_BENCH_PROBE)
+#if defined(T3_BENCH_PROBE) || defined(T3_BENCH_INSN)
     g_bench_arena_used=at;
 #endif
     return SAT_OK;
