@@ -3,7 +3,7 @@
 Real Saturns show speed and music faults that emulators do not; see
 [REAL_HARDWARE.md](REAL_HARDWARE.md).
 
-## V0.7-RC1: pause menu, GAME OPTION, the original font on the option pages
+## RC1: pause menu, GAME OPTION, the original font on the option pages
 
 Release candidate for the SAROO, not posted. Changes since V0.6.1: the fight's pause menu (START: CANCEL, COMMAND, RESET;
 `pause_menu.{h,c}`, `docs/PAUSE_MENU.md`); the GAME OPTION page with its nine settings, saved in the internal backup and sent
@@ -13,7 +13,7 @@ option pages drawn in the original font, letter by letter (`scripts/pack_menu_ar
 and KEY CONFIGURATION are saved or absent; the release notes say so.
 
 Checks: host `ctest` 136/136; the shipping disc (`tekken3_saturn_mixed_disc`, release configuration, no test flags) links all
-programs; `play_mednafen`'s feature check is empty; Ymir boots it to the title and shows `V0.7-RC1 MADE USING celsowm/libsaturn` on
+programs; `play_mednafen`'s feature check is empty; Ymir boots it to the title and shows `RC1 MADE USING celsowm/libsaturn` on
 the VS screen. The options path and the ROUND TIME change were checked on Ymir (`scripts/game_option_check.py`). Not run on a SAROO
 yet: the RC1 zip (`build/itch-v0.7-rc1.zip`, 609,381,752 bytes) is for the card.
 
