@@ -226,6 +226,10 @@ static void backdrop_show(int on) {(void)sat_vdp2_layer_set_enabled(SAT_VDP2_NBG
 
 /* A baked picture ('T3BG0001' + 256 palette words + w*h codes) into a w-wide VDP2 bitmap of
  * `stride` x `rows` dots, padded with code 0 so a wrapped view never shows old VRAM. */
+/* Set before the select's picture loads: a locked character has no cell, so its face and frame are cleared from the
+ * bitmap (index 0 is transparent) and the steel tiles show there, as in the original. */
+static const uint32_t* g_hide_locked;
+static void clear_locked_cells(uint8_t* pixels,unsigned w,uint32_t unlocked);
 static sat_result_t load_bitmap(const char* name,uint32_t base,unsigned bank,unsigned w,unsigned h,
                                 unsigned rows) {
     uint16_t palette[256];
@@ -233,6 +237,7 @@ static sat_result_t load_bitmap(const char* name,uint32_t base,unsigned bank,uns
     SAT_TRY(read_file(name,0,g_io,BG_HEADER+w*h));
     for(unsigned i=0;i<8;++i)if(g_io[i]!=(uint8_t)"T3BG0001"[i])return SAT_ERR_VERSION;
     __builtin_memcpy(palette,g_io+12,sizeof palette);
+    if(g_hide_locked){clear_locked_cells(g_io+BG_HEADER,w,*g_hide_locked);g_hide_locked=0;}
     SAT_TRY(sat_vdp2_palette_upload(palette,256,(uint16_t)(bank*256u)));
     for(unsigned y=0;y<rows;++y) {
         __builtin_memset(row,0,sizeof row);
@@ -1655,13 +1660,15 @@ static void ball_small_draw(unsigned type,int x,int y) {
     (void)sprite_screen(&frame,(int16_t)x,(int16_t)y,SML_W*3,61,0);
 }
 
-/* A locked character has no cell: its face, which the picture behind has, is covered. Every frame the picture shows,
- * the fade-out after the pick included, or the faces flash for a moment. */
-static void cover_locked_cells(void) {
+static void clear_locked_cells(uint8_t* pixels,unsigned w,uint32_t unlocked) {
     for(unsigned r=0;r<T3_SELECT_ROWS;++r)
-        for(unsigned c=0;c<T3_SELECT_DRAWN_COLUMNS;++c)
-            if(!t3_select_cell_unlocked((t3_select_cursor_t){(uint8_t)r,(uint8_t)c},g_unlocks.unlocked))
-                rect((SEL_GRID_X+(int)c*SEL_PITCH)*2,SEL_GRID_Y+(int)r*SEL_ROW_PITCH,SEL_CELL_W*2,SEL_CELL_H,CODE_BLACK);
+        for(unsigned c=0;c<T3_SELECT_DRAWN_COLUMNS;++c) {
+            if(t3_select_cell_unlocked((t3_select_cursor_t){(uint8_t)r,(uint8_t)c},unlocked))continue;
+            const unsigned x0=SEL_GRID_X+c*SEL_PITCH-1u;                  /* the face and its one-dot frame */
+            const unsigned y0=SEL_GRID_Y+r*SEL_ROW_PITCH-(r?0u:1u);        /* the row above owns the shared line */
+            for(unsigned y=y0;y<=SEL_GRID_Y+r*SEL_ROW_PITCH+SEL_CELL_H;++y)
+                __builtin_memset(pixels+y*w+x0,0,SEL_CELL_W+2u);
+        }
 }
 static sat_result_t load_portrait(unsigned side,unsigned id) {
     const unsigned offset=side?SLOT_B-1u:SLOT_A-1u;
@@ -1726,6 +1733,7 @@ static void select_flow(uint8_t picks[2],int ladder,int force) {
     unsigned ball_phase=0,ball_phase_start=0;
     ball_roll_t ball={0,0,1,(uint8_t)(g_select_ball<3u?g_select_ball:0u)};
     backdrop_show(0);
+    g_hide_locked=&g_unlocks.unlocked;
     SAT_PANIC_IF_ERROR(load_backdrop("SELBG.BIN"));
     SAT_PANIC_IF_ERROR(load_bitmap("TILEBG.BIN",TILE_BASE,TILE_BANK,MENU_BG_W,512,512));
     load_text_group(1);
@@ -1840,8 +1848,6 @@ static void select_flow(uint8_t picks[2],int ladder,int force) {
                     (int16_t)(MENU_BG_W+(int)digit*50-25),(int16_t)252,48,38,0);
             }
         }
-        /* A locked character has no cell: its face is covered (the original builds the grid from the unlocked ones). */
-        if(!ball_phase)cover_locked_cells();
         for(unsigned side=0;side<2 && !ball_phase;++side) {
             if(cursor[side].column>=T3_SELECT_DRAWN_COLUMNS)continue;
             if(side&&empty1)continue;
@@ -1880,7 +1886,6 @@ static void select_flow(uint8_t picks[2],int ladder,int force) {
     for(unsigned f=0,t0=g_now;f<FADE_FRAMES;f=g_now-t0) {
         fade(-(int)(f*255/FADE_FRAMES));
         frame_begin(&pads);
-        if(!ball_phase)cover_locked_cells();   /* the picture is still the select's: no flash of the locked faces */
         frame_end();
     }
 }
