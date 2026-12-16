@@ -37,6 +37,7 @@ static uint32_t g_t3_pose_trace_tick;
 #include "t3_generated_character.h"
 #if defined(T3_FIGHTER_PACKS)
 #include "fighter_pack.h"
+#include "psx_attachment.h"
 #define ACTOR_PARTS(i) (t3_fighter_pack(i)->parts)
 #else
 #define ACTOR_PARTS(i) t3_private_kmd_parts
@@ -340,6 +341,11 @@ static int32_t g_hurt_head_y[2];
 static t3_psx_joint_t g_world_pose[2][T3_PSX_DRAW_PARTS] T3_HOT_WRAM;
 #endif
 static int16_t g_fk_root_xx[2];
+#if defined(T3_FIGHTER_PACKS) && defined(T3_ATTACHMENT_DYNAMICS)
+/* The attachments' spring dynamics: what each fighter keeps between images (psx_attachment.h). */
+static t3_psx_attachment_state_t g_attachment[2] T3_HOT_WRAM;
+static t3_psx_joint_t g_attachment_joint[2][T3_PSX_ATTACHMENTS] T3_HOT_WRAM;
+#endif
 #if defined(T3_SLAVE_SIMULATION) && defined(T3_ENABLE_PSX_OWNED_MATCH)
 #include <saturn/parallel.h>
 sat_result_t t3_move_probe_simulation_sync(int full) {
@@ -549,6 +555,9 @@ void t3_move_probe_reset(unsigned round) {
     /* A new match can load other fighters' part tables into the same buffers;
      * the once-per-table topology check must see them (psx_pose.h). */
     t3_psx_pose_topology_reset();
+#if defined(T3_FIGHTER_PACKS) && defined(T3_ATTACHMENT_DYNAMICS)
+    for(i=0;i<2u;++i)t3_psx_attachment_reset(&g_attachment[i]);
+#endif
 #if defined(T3_ENABLE_PSX_OWNED_MATCH)
     g_owned_config=(t3_psx_match_config_t){0};
     g_owned_config.bank=&g_bank;g_owned_config.common=&g_common;
@@ -841,9 +850,22 @@ static void publish_owned_pose(unsigned i) {
         __builtin_memset(joint,0,sizeof *joint);
         joint->rotation=parent->rotation;
 #if defined(T3_FIGHTER_PACKS)
-        if(rest) {
-            const int16_t* angles=rest[part-T3_PSX_ROTATION_SLOTS];
+        {
+            static const int16_t no_angles[3]={0,0,0};
+            const unsigned k=part-T3_PSX_ROTATION_SLOTS;
+            const int16_t* angles=rest?rest[k]:no_angles;
             t3_psx_matrix_t local;
+#if defined(T3_ATTACHMENT_DYNAMICS)
+            const t3_psx_attachment_data_t* dyn=t3_fighter_pack(i)->attachment_dyn;
+            const t3_psx_ground_tables_t* ground=&g_owned_config.ground_tables;
+            const t3_psx_attachment_tables_t tables={&ground->trig,ground,&g_owned_config.rsqrt};
+            const int32_t offset[3]={delta[0],delta[1],delta[2]};
+            if(dyn && (dyn->mask&(1u<<k)) &&
+               t3_psx_attachment_update(dyn,&g_attachment[i],k,angles,parent,&g_attachment_joint[i][k],
+                                        offset,&tables,&local))
+                t3_psx_mul_rot(&parent->rotation,&local,&joint->rotation);
+            else
+#endif
             if((angles[0] || angles[1] || angles[2]) &&
                t3_psx_euler_matrix(angles[0],angles[1],angles[2],&g_owned_config.ik.trig,&local))
                 t3_psx_mul_rot(&parent->rotation,&local,&joint->rotation);
@@ -852,6 +874,9 @@ static void publish_owned_pose(unsigned i) {
         joint->origin.x=parent->origin.x+t3_psx_dot12(parent->rotation.m[0],delta);
         joint->origin.y=parent->origin.y+t3_psx_dot12(parent->rotation.m[1],delta);
         joint->origin.z=parent->origin.z+t3_psx_dot12(parent->rotation.m[2],delta);
+#if defined(T3_FIGHTER_PACKS) && defined(T3_ATTACHMENT_DYNAMICS)
+        g_attachment_joint[i][part-T3_PSX_ROTATION_SLOTS]=*joint;
+#endif
         g_fk_parts[i]|=bit;
     }
     g_hurt_ready[i]=(uint8_t)t3_psx_hurt_from_parts(f->world,f->parts_mask,0,zones);

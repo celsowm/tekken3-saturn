@@ -5,6 +5,7 @@
  * below reads its own section. Boot-time Master code only. */
 #include <stddef.h>
 #include <stdint.h>
+#include "psx_attachment.h"
 #include "psx_camera.h"
 #include "psx_pose.h"
 #include "psx_projected_mesh.h"
@@ -75,6 +76,7 @@ typedef struct {
     const char* name;
     const t3_psx_part_t* parts;
     const int16_t (*attachment_rest)[3]; /* KMD Euler angles for parts 18 through 21 */
+    const t3_psx_attachment_data_t* attachment_dyn; /* their spring dynamics; NULL without records */
     const int16_t* radii; /* eight body spheres */
     const t3_psx_camera_choice_t* choices;
     uint32_t choice_count;

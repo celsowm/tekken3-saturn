@@ -20,7 +20,7 @@ target_sources(tekken3_fight PRIVATE src/game/psx_replay_sounds.c)
 target_sources(tekken3_fight PRIVATE src/game/psx_spark.c)
 target_sources(tekken3_fight PRIVATE src/game/psx_vertex_exchange.c src/game/psx_vertex_project.c src/game/psx_projected_mesh.c src/game/psx_fighter_ot.c src/game/psx_face_coverage.c src/game/psx_scene_ot.c src/game/psx_particle_projection.c src/game/psx_particle_assets.c src/game/psx_particle_snapshot.c src/game/psx_particle_prepare.c src/game/psx_particle_order.c src/game/psx_particle_tile.c src/game/psx_flipbook.c)
 target_sources(tekken3_fight PRIVATE src/game/psx_effect_pool.c src/game/psx_effect_fire.c src/game/psx_match_effects.c)
-target_sources(tekken3_fight PRIVATE src/game/psx_blend_math.c src/game/psx_blend.c)
+target_sources(tekken3_fight PRIVATE src/game/psx_blend_math.c src/game/psx_blend.c src/game/psx_attachment.c)
 target_sources(tekken3_fight PRIVATE src/game/psx_force_level.c src/game/psx_force_target.c src/game/psx_force_walls.c src/game/psx_force_floor.c src/game/psx_force_camera.c src/game/psx_force_handoff.c src/game/force_progress.c src/game/psx_head.c src/game/psx_blink.c src/game/psx_hands.c src/game/psx_fighter_sounds.c)
 target_sources(tekken3_fight PRIVATE src/game/psx_ai.c src/game/psx_ai_game.c src/game/ball_rules.c src/game/ball_flow.c src/game/ball_progress.c src/game/ball_hud.c src/game/ball_game.c src/game/ball_backdrop.c src/game/ball_ai.c src/game/ball_pose.c src/game/ball_light.c)
 # Tekken Ball runs once per tick on the Slave; the high Work RAM image has no slack (docs/TEKKEN_BALL_PLAN.md), so it is built for size.
@@ -61,7 +61,7 @@ add_library(tekken3_fight_force STATIC
     src/game/psx_spark.c
     src/game/psx_vertex_exchange.c src/game/psx_vertex_project.c src/game/psx_projected_mesh.c src/game/psx_fighter_ot.c src/game/psx_face_coverage.c src/game/psx_scene_ot.c src/game/psx_particle_projection.c src/game/psx_particle_assets.c src/game/psx_particle_snapshot.c src/game/psx_particle_prepare.c src/game/psx_particle_order.c src/game/psx_particle_tile.c src/game/psx_flipbook.c
     src/game/psx_effect_pool.c src/game/psx_effect_fire.c src/game/psx_match_effects.c
-    src/game/psx_blend_math.c src/game/psx_blend.c
+    src/game/psx_blend_math.c src/game/psx_blend.c src/game/psx_attachment.c
     src/game/psx_force_level.c src/game/psx_force_target.c src/game/psx_force_walls.c src/game/psx_force_floor.c src/game/psx_force_camera.c src/game/psx_force_handoff.c src/game/force_progress.c src/game/psx_head.c src/game/psx_blink.c src/game/psx_hands.c src/game/psx_fighter_sounds.c
     src/game/psx_ai.c src/game/psx_ai_game.c src/game/ball_rules.c src/game/ball_flow.c src/game/ball_progress.c src/game/ball_hud.c src/game/ball_game.c src/game/ball_backdrop.c src/game/ball_ai.c src/game/ball_pose.c src/game/ball_light.c
     src/game/psx_camera.c src/game/psx_match_camera.c src/game/select_grid.c src/game/run_rules.c
@@ -166,7 +166,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     # These new blend routines otherwise exceed High WRAM's stack boundary.
     # Restrict size optimization to this small component; retain the measured
     # O3 pose/skinning/owned-match path. Runtime cadence is checked separately.
-    set_source_files_properties(src/game/psx_blend.c src/game/psx_blend_math.c
+    set_source_files_properties(src/game/psx_blend.c src/game/psx_blend_math.c src/game/psx_attachment.c
         PROPERTIES COMPILE_OPTIONS "-Os")
     # Load-time and menu-only code: size wins. The libsaturn scene3d speed-ups of
     # 2026-11-26 grew the code by 5.6 KB (indexed.cpp near-clip and tiled-grid
@@ -196,7 +196,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     target_compile_options(tekken3_fight_force PRIVATE -O2 -fomit-frame-pointer -m2 -mb -ffreestanding -ffunction-sections -fdata-sections)
     target_include_directories(tekken3_fight_force PRIVATE
         "$<TARGET_PROPERTY:LibSaturn::Saturn,INTERFACE_INCLUDE_DIRECTORIES>")
-    set_source_files_properties(src/game/psx_blend.c src/game/psx_blend_math.c
+    set_source_files_properties(src/game/psx_blend.c src/game/psx_blend_math.c src/game/psx_attachment.c
         PROPERTIES COMPILE_OPTIONS "-Os")
     set_source_files_properties(src/game/psx_ai_game.c src/game/psx_ai.c
         PROPERTIES COMPILE_OPTIONS "-Os")
@@ -239,8 +239,16 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         # the native LUT4 textures it needs, for about 0.8 img/s. The packs carry the light
         # data only with it: it stays in High Work RAM for the match.
         option(T3_FIGHTER_LIGHTING "Light fighter faces from the PS1 part rotations" ON)
+        # The costume attachments' spring dynamics (Gon's tail, hair, belts; src/game/psx_attachment.c):
+        # about 2.2 KB of High Work RAM the fight program does not have to spare (docs/FIGHTER_FIDELITY.md).
+        option(T3_ATTACHMENT_DYNAMICS "Costume attachments swing as the original's (needs High WRAM)" OFF)
+        if(T3_ATTACHMENT_DYNAMICS)
+            string(APPEND _t3_pack_hands " --attachment-dynamics")
+        endif()
         if(NOT T3_FIGHTER_LIGHTING)
             string(APPEND _t3_pack_hands " --no-lighting")
+        endif()
+        if(NOT T3_FIGHTER_LIGHTING OR T3_ATTACHMENT_DYNAMICS)
             string(STRIP "${_t3_pack_hands}" _t3_pack_hands)
             separate_arguments(_t3_pack_hands)
         endif()
@@ -1920,6 +1928,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
             target_sources(tekken3_saturn PRIVATE src/saturn/fighter_light.c src/saturn/fighter_light_sh2.s)
             target_compile_definitions(tekken3_saturn PRIVATE T3_FIGHTER_LIGHTING=1)
         endif()
+        if(T3_ATTACHMENT_DYNAMICS)
+            target_compile_definitions(tekken3_saturn PRIVATE T3_ATTACHMENT_DYNAMICS=1)
+        endif()
         set(T3_LOCAL_PRACTICE_COMMANDS "" CACHE FILEPATH "Private command lists as C (scripts/extract_command_lists.py)")
         if(T3_LOCAL_PRACTICE_COMMANDS)
             get_filename_component(T3_LOCAL_PRACTICE_COMMANDS "${T3_LOCAL_PRACTICE_COMMANDS}" ABSOLUTE)
@@ -3517,6 +3528,10 @@ else()
         add_test(NAME ps1_round_score_snapshot_audit
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_audit_psx_round_score.py"
                 --runner "$<TARGET_FILE:t3_round_score_eval>")
+        add_executable(test_psx_attachment tests/test_psx_attachment.c)
+        target_link_libraries(test_psx_attachment PRIVATE tekken3_fight)
+        target_compile_options(test_psx_attachment PRIVATE -Wall -Wextra -Werror)
+        add_test(NAME ps1_attachment_dynamics_refusal COMMAND test_psx_attachment)
         add_executable(test_psx_blend_math tests/test_psx_blend_math.c)
         add_executable(test_psx_blend tests/test_psx_blend.c)
         target_link_libraries(test_psx_blend PRIVATE tekken3_fight)

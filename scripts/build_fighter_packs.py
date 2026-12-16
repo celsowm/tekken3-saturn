@@ -23,7 +23,7 @@ from divmot_to_logic import sections_of
 from extract_psx_char_flipbook import flipbook_file
 from extract_psx_hud import extract_name, system_textures
 from extract_psx_sfx import all_voice_codes, arc_member, vab_sound
-from build_stage_packs import STAGE_RECORDS, STAGE_RECORD_BYTES, fighter_home, usa_file_offset
+from build_stage_packs import EXE_BASE, EXE_HEADER, STAGE_RECORDS, STAGE_RECORD_BYTES, fighter_home, usa_file_offset
 from fighter_roster import COMMON_RECORD, FORCE_ENEMIES, ROSTER, is_force_enemy, STAGE_NUMBERS, bank_record, body_radii, filter_words, records
 from kmd_to_ska import HAND_VARIANTS, parse_kmd
 from psx_character_textures import load_character_vram
@@ -315,6 +315,34 @@ def shadow_mesh(arc):
 FACE_ATTACK, FACE_HIT, FACE_SLOTS = 0x80095D74, 0x80095DA8, 0x37
 
 
+# FUN_80037EAC: per costume slot, up to four pointers to the attachments' dynamics records (USA
+# addresses inside the table's Rev.1 position; slot 0 holds the pointer meaning "none"), then the
+# limit records' signs and the clamp pairs (Tekken3Remake docs/research/formats/animation.md).
+DYNAMICS_TABLE, DYNAMICS_LIMITS, DYNAMICS_CLAMPS, DYNAMICS_LIMIT_COUNT = 0x80096660, 0x80096144, 0x80096134, 10
+
+
+def attachment_dynamics(exe, slot):
+    """The 168-byte block of t3_psx_attachment_data_t for a costume slot, or None without records."""
+    read = lambda address, size: exe[usa_file_offset(address):][:size]
+    none = struct.unpack('<I', read(DYNAMICS_TABLE, 4))[0]
+    mask, records = 0, []
+    for i in range(4):
+        pointer = struct.unpack('<I', read(DYNAMICS_TABLE + 4 * (6 * slot + i), 4))[0]
+        if pointer == none:
+            records.append((0,) * 12)
+            continue
+        mask |= 1 << i
+        records.append(struct.unpack_from('<12h', exe, EXE_HEADER + pointer - EXE_BASE))
+    if not mask:
+        return None
+    limits = [struct.unpack('<6i', read(DYNAMICS_LIMITS + 24 * k, 24)) for k in range(DYNAMICS_LIMIT_COUNT)]
+    if any(abs(v) != 1 for row in limits for v in row):
+        raise ValueError('attachment limit records hold more than signs')
+    clamps = struct.unpack('<4h', read(DYNAMICS_CLAMPS, 8))
+    return (struct.pack('>BB', slot, mask) + b''.join(struct.pack('>12h', *r) for r in records) +
+            b''.join(struct.pack('>6b', *row) for row in limits) + b'\0\0' + struct.pack('>4h', *clamps))
+
+
 def face_shapes(exe):
     """(attack, hit) hand shapes per character id, from its costume slot."""
     tables = [exe[usa_file_offset(at):][:FACE_SLOTS] for at in (FACE_ATTACK, FACE_HIT)]
@@ -353,7 +381,8 @@ def logic_bank(raw_path, scratch):
     return found[0].read_bytes()
 
 
-def build(fighter, raw, exe, system_vram, libsaturn, scratch, texture_cap=0, hand_variants=False, lighting_rows=True):
+def build(fighter, raw, exe, system_vram, libsaturn, scratch, texture_cap=0, hand_variants=False, lighting_rows=True,
+          dynamics=False):
     r = records(fighter)
     arc = (raw / f"{r['arc']:03}.bin").read_bytes()
     model = parse_kmd((raw / f"{r['kmd']:03}.bin").read_bytes())
@@ -388,6 +417,10 @@ def build(fighter, raw, exe, system_vram, libsaturn, scratch, texture_cap=0, han
     fields['attachment_rest'] = 0
     if any(rest):
         place('attachment_rest', struct.pack('>12H', *rest), 2)
+    spring = attachment_dynamics(exe, fighter.slot) if dynamics else None
+    fields['attachment_dyn'] = 0
+    if spring:
+        place('attachment_dyn', spring, 2)
     place('radii', struct.pack('>8h', *body_radii(fighter)))
     place('choices', choices)
     place('streams', streams)
@@ -451,7 +484,7 @@ def build(fighter, raw, exe, system_vram, libsaturn, scratch, texture_cap=0, han
              fnv1a(bank), fields['projected'], len(mesh), fields['projected_faces'], projected_vertices,
              fields['face_ot'], *directory, normal_count, fields['light_parts'], fields['light_stream'],
              fields['light_shaded'], fields['light_tones'], hand_row_count, fields['hand_variants'],
-             shadow_faces, fields['shadow'], fields['light_state'], fields['attachment_rest']]
+             shadow_faces, fields['shadow'], fields['light_state'], fields['attachment_rest'], fields['attachment_dyn']]
     if len(words) * 4 > HEADER_BYTES:
         raise ValueError('pack header overflow')
     struct.pack_into(f'>{len(words)}I', image, 0, *words)
@@ -533,6 +566,8 @@ def main():
                         help='0: 8x8 INDEX8 face patches; N: native-density LUT4 patches of at most N texels a side')
     parser.add_argument('--hand-variants', action='store_true',
                         help='store the hand and jaw vertex variants (T3_FIGHTER_HAND_VARIANTS)')
+    parser.add_argument('--attachment-dynamics', action='store_true',
+                        help='store the costume attachments\' spring dynamics (T3_ATTACHMENT_DYNAMICS)')
     parser.add_argument('--no-lighting', action='store_true',
                         help='leave the light normals out of LUT4 packs (builds without T3_FIGHTER_LIGHTING)')
     parser.add_argument('--force-enemies', action='store_true',
@@ -550,7 +585,7 @@ def main():
                 continue
             with tempfile.TemporaryDirectory() as scratch:
                 image, bank, row = build(fighter, args.raw, exe, system_vram, args.libsaturn_source, Path(scratch),
-                                         args.texture_cap, args.hand_variants, not args.no_lighting)
+                                         args.texture_cap, args.hand_variants, not args.no_lighting, args.attachment_dynamics)
             (args.out / row['file']).write_bytes(image)
             (banks / f"{fighter.id:02}.t3logic").write_bytes(bank)
             rows.append(row)

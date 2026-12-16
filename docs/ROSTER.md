@@ -183,9 +183,11 @@ difference in a fighter with no oracle case would not show there.
 - **Fire** is drawn with the glow sprites, not the 32x32 flipbooks. Gas has not
   been exercised by a real move; the AI did not use it. Gon's fireball and Doctor
   B's clouds were seen with forced spawns on Ymir and match the oracle in logic.
-- **KMD attachment rows 18-24 are not rendered** (`PART_ROWS[:18]`). So True
-  Ogre's sway reaches joints 5 and 6 only, its wings are missing, and its face and
-  hand blend is not done. Gon's eye and mouth texture tricks are not done either.
+- **Costume attachments sway only at the rest rotation.** The spring is ported and
+  checked against the original (`src/game/psx_attachment.c`) but needs 2,164 bytes of
+  High WRAM the fight program lacks, so it is behind `T3_ATTACHMENT_DYNAMICS`
+  (off); see FIGHTER_FIDELITY.md. True Ogre's wings and its row 22, and Gon's
+  eye and mouth texture tricks, are not done either.
 - **Mokujin** keeps one bank, where the original picks one per round, which would
   need a disc read mid-match. It has no voices, and its stick appears only with
   the Yoshimitsu bank. The alternate-model sections 11 and 12 are unused.

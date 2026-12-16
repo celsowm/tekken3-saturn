@@ -168,6 +168,12 @@ static __attribute__((optimize("Os"))) sat_result_t open_pack_source(unsigned ac
            hot-attachment_rest<attachment_rest_bytes)return SAT_ERR_VERSION;
         pack->attachment_rest=(const int16_t(*)[3])(const void*)(store+attachment_rest);
     }
+    const uint32_t attachment_dyn=light[11];
+    if(attachment_dyn) {
+        if((attachment_dyn&1u) || attachment_dyn>hot || hot-attachment_dyn<sizeof(t3_psx_attachment_data_t))
+            return SAT_ERR_VERSION;
+        pack->attachment_dyn=(const t3_psx_attachment_data_t*)(const void*)(store+attachment_dyn);
+    }
     pack->light_normal_count=light[0];
     if(light[0]) {
         pack->light_parts=(const t3_light_part_t*)(const void*)(store+light[1]);

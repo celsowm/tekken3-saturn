@@ -222,8 +222,22 @@ Not done, because each one needs work the port doesn't have yet
   the LibSaturn skin bridge use the resulting transforms. In the Nina–Lei
   attract match, Nina's ponytail and Lei's braid are visible in the
   same-input Ymir comparison (`build/ballfin-hair/comparison.png`).
-  The PS1 spring simulation is documented under Costume attachments in Tekken3Remake's
-  `docs/research/formats/animation.md` and still needs implementation.
+  The PS1 spring (Tekken3Remake `docs/research/formats/animation.md`,
+  Costume attachments) is ported in `src/game/psx_attachment.c`, with the
+  records, limit signs and clamps in the pack (`--attachment-dynamics`) and
+  the per-fighter state in Low WRAM. Against 1,500 random cases of the
+  original routine (`scripts/check_attachment_golden.py`): 817 exact, 375 within
+  17 of 4096 (the original's tables for the square root and arctangent are
+  replaced by an integer root and the ground blob's arctangent), 308 are the
+  cases not ported (attachments aimed at another joint, slot 0x26, and the
+  first attachment of slots 0x24 and 0x29: they keep the rest rotation).
+  **Off by default (`T3_ATTACHMENT_DYNAMICS`):** with it the fight program
+  needs 2,164 bytes more High WRAM than its link has (the Master stack reserve
+  `__bss_end + 0x3200 <= 0x6100000` fails by that much; the default build
+  has 140 bytes to spare, the Ball program 1,956 short), and the Ymir wiring
+  (the previous image's joint, the world floor test) has not been watched
+  because such a build does not link. Gon (slot 42) and Ogre (slot 28) each have two
+  attachment records, among 27 costume slots that have them.
 - **True Ogre's row 22:** it belongs to attachment part 19. The row's
   channel 0 vertex variants still need implementation.
 - **True Ogre's wings (row 2):** they play their own frame lists
