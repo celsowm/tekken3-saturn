@@ -445,6 +445,19 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         # Gating is the default; -DT3_PARTICLE_GATED_PROJECTION=OFF keeps the original
         # projection in every image (the slow reference for comparisons).
         set(T3_PARTICLE_GATED_PROJECTION ON CACHE BOOL "Default from T3_PARTICLES")
+        # Candidate (the speed plan for special moves): the fighters keep the SDK
+        # path and the particles are composed without the original projection or
+        # the mixed OT. This costs the particles' ordering against the fighters;
+        # the fighters keep their Gouraud lighting (T3_FIGHTER_LIGHTING).
+        option(T3_PARTICLE_PLAIN_COMPOSE "Candidate: particles without fighter projection or mixed OT (lighting stays)" OFF)
+        if(T3_PARTICLE_PLAIN_COMPOSE)
+            foreach(_t3_option T3_ORIGINAL_FIGHTER_PROJECTION T3_ORIGINAL_FIGHTER_OT T3_MIXED_OT_DIAGNOSTIC
+                    T3_PARTICLE_ORDERED_MASK_PROBE T3_PARTICLE_GENERAL_MASK_PROBE T3_MIXED_OT_LIVE_ENTRIES
+                    T3_MIXED_OT_OUTCODES T3_PARTICLE_GATED_PROJECTION T3_PARTICLE_FIGHTER_OT
+                    T3_STAGE_ORIGINAL_VERTICAL_PROBE)
+                set(${_t3_option} OFF CACHE BOOL "Off with T3_PARTICLE_PLAIN_COMPOSE" FORCE)
+            endforeach()
+        endif()
         # Stock-RAM defaults for the particle path. An explicit -D from the
         # memory-layout experiment (POST_VRAM_FRAME_RATE_PLAN.md, P0) must
         # survive; only an untouched cache entry takes the default. Existing
@@ -1901,8 +1914,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
             target_compile_definitions(tekken3_saturn PRIVATE T3_FIGHTER_GOURAUD_PROBE=1)
         endif()
         if(T3_FIGHTER_LIGHTING)
-            if(T3_FIGHTER_TEXTURE_CAP EQUAL 0 OR NOT T3_ORIGINAL_FIGHTER_PROJECTION)
-                message(FATAL_ERROR "T3_FIGHTER_LIGHTING requires T3_FIGHTER_TEXTURE_CAP > 0 and T3_ORIGINAL_FIGHTER_PROJECTION")
+            if(T3_FIGHTER_TEXTURE_CAP EQUAL 0)
+                message(FATAL_ERROR "T3_FIGHTER_LIGHTING requires T3_FIGHTER_TEXTURE_CAP > 0")
             endif()
             target_sources(tekken3_saturn PRIVATE src/saturn/fighter_light.c src/saturn/fighter_light_sh2.s)
             target_compile_definitions(tekken3_saturn PRIVATE T3_FIGHTER_LIGHTING=1)

@@ -11,7 +11,9 @@ enum { ARROWS=36,BUTTONS=32,BURST=ARROWS+BUTTONS,LABELS,BANG=LABELS+3,RED_BURST,
 static sat_vdp1_texture_t g_tex[PICTURES];
 static uint8_t g_ready;
 enum { MAX_LUTS=96 };
-static uint16_t g_lut[MAX_LUTS][16],g_lut_id[MAX_LUTS],g_piece_lut[PICTURES];
+static uint16_t g_lut[MAX_LUTS][16],g_piece_lut[PICTURES];
+/* Low WRAM: the High .bss is full against the Master stack reserve (LibSaturn exec progress code grew it by 288 bytes). */
+static uint16_t g_lut_id[MAX_LUTS] __attribute__((section(".wram_l")));
 
 static unsigned le16(const uint8_t* p) {return (unsigned)(p[0]|(p[1]<<8));}
 

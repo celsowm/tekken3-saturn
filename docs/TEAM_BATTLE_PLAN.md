@@ -102,8 +102,8 @@ the tested behavior and remaining work see [TEAM_BATTLE_RESULTS.md](TEAM_BATTLE_
 
 Current state
 - Team selection sends compact member keys and outcome history through the 64-byte `sat_exec` argument. Each bout restarts the fight program and loads the next pair's fighter packs. The CPU fill and bout progression have host checks; Ymir has shown a two-member team advance from Paul to King.
-- The result screen records actual outcomes but still uses placeholder portraits and layout. The fight HUD does not yet show team members, and the full-roster packs still provide only their default costumes.
-- A complete end-to-end run, result screen and normal-mode regressions still need verification. The four-entry pose cache used to fit the fight build has not yet been performance measured.
+- The result screen shows the real portraits (TEAMFACE.BIN), defeated faces, bout rows and the verdict; the fight HUD shows the team icons (TEAMHUD.BIN). See the 2026-12-16 entry of TEAM_BATTLE_RESULTS.md for the Ymir evidence.
+- Not measured: the four-entry pose cache's frame rate on hardware, and result-screen parity with an original capture.
 
 Reference sources
 - **Tekken3Remake research docs** (`docs/research/code/`): `modes.md` (team battle CPU fill, rules, result screen), `resident-functions.md` (health values, health carry), `game-bugs.md#60` (CPU fill bug), `hud.md` (winner text), `usa-version.md` (voice differences).

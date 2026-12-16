@@ -292,11 +292,7 @@ static uint8_t g_active, g_round;
 #if !defined(T3_OWNED_EFFECT_POOL)
 #error "Particle image snapshot requires the owned effect pool"
 #endif
-#if defined(T3_ORIGINAL_FIGHTER_OT)
 t3_particle_image_t g_t3_particle_image __attribute__((section(".wram_l")));
-#else
-t3_particle_image_t g_t3_particle_image T3_HOT_WRAM;
-#endif
 volatile uint32_t g_t3_particle_images,g_t3_particle_max_sprites;
 #if defined(T3_POWER_PROBE)
 volatile uint32_t g_t3_power_probe[55][2];
@@ -1437,13 +1433,12 @@ int32_t t3_move_probe_world_center(unsigned axis) {
  * across and 240*4096/(0x1BD2*H) down. The projection takes its focal terms
  * from H directly; fov_y and aspect are the matching values. */
 #define PSX_ROW1 0x1BD2
-#if defined(T3_ORIGINAL_FIGHTER_PROJECTION)
+/* Used by main.c's HUD and frame code with or without the original projection. */
 int t3_move_probe_camera_matrix(t3_psx_camera_matrix_t* out) {
     if(!out || !g_active || !g_owned_match.camera.started)return 0;
     *out=g_owned_match.camera.matrix;
     return 1;
 }
-#endif
 sat_result_t t3_move_probe_camera(sat_camera3d_t* camera) {
     const t3_psx_fight_camera_t* c=&g_owned_match.camera;
     const t3_psx_camera_view_t* v=&c->camera.view;

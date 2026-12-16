@@ -2131,8 +2131,9 @@ static void team_size_select(uint8_t size[2],uint8_t human_mask[2],const pads_t*
         rect(0,0,SCREEN_W,SCREEN_H,CODE_BLACK);
         text(2,"TEAM BATTLE",MENU_BG_W/2,40);
         text(0,"TEAM SIZE",MENU_BG_W/2,100);
-        text(1,"PLAYER 1",MENU_BG_W/4,140);
-        text(1,"PLAYER 2",3*MENU_BG_W/4,140);
+        /* The side being edited has the gold heading; the gold number is each side's choice. */
+        text(side==0?2:1,"PLAYER 1",MENU_BG_W/4,140);
+        text(side==1?2:1,"PLAYER 2",3*MENU_BG_W/4,140);
 
         for(unsigned s=0;s<2;++s) {
             int x=(s==0?MENU_BG_W/4:3*MENU_BG_W/4);
@@ -2145,12 +2146,6 @@ static void team_size_select(uint8_t size[2],uint8_t human_mask[2],const pads_t*
                 }
             }
         }
-
-        /* Highlight current side */
-        int hx=(side==0?MENU_BG_W/4:3*MENU_BG_W/4);
-        int cy = 178+cursor[side]*24;
-        if(cursor[side]==8) cy = 178+8*24;
-        rect((hx-20)*2,cy,40*2,24,CODE_GOLD);
 
         frame_end();
 
@@ -2207,7 +2202,7 @@ static void team_member_select(uint8_t size[2],uint8_t human_mask[2],uint8_t mem
 
     SAT_PANIC_IF_ERROR(load_backdrop("SELBG.BIN"));
     SAT_PANIC_IF_ERROR(load_bitmap("TILEBG.BIN",TILE_BASE,TILE_BANK,MENU_BG_W,512,512));
-    load_text_group(1);
+    /* The size page already uploaded text group 1; a second upload runs out of VDP1 texture space (SAT_ERR_CAPACITY panic). */
     SAT_PANIC_IF_ERROR(cache_portraits());
     SAT_PANIC_IF_ERROR(team_faces_load());
 

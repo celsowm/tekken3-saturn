@@ -207,14 +207,10 @@ static sat_character_asset_t g_assets[ASSET_COUNT];
 static sat_skeleton_clip_t g_clips[ASSET_COUNT][T3_CLIP_COUNT];
 #if defined(T3_VDP2_FLOOR)
 /* Owned encounter already places vertices in world space. Its generic
- * transform fallback remains available in Low WRAM, freeing High WRAM
- * for the VDP2/CDFS code without slowing projected vertex storage. */
-static sat_vec3_t g_stage_world_scratch[ACTOR_COUNT][T3_VERTEX_COUNT]
-#if !defined(T3_ORIGINAL_FIGHTER_PROJECTION)
-    __attribute__((section(".wram_l")));
-#else
-    ;
-#endif
+ * transform fallback and the mixed OT scratch share it. It stays in the default
+ * placement: the candidate without the original projection (T3_PARTICLE_PLAIN_COMPOSE)
+ * overflows Low WRAM by 4,480 bytes when this 14.7 KB array moves there. */
+static sat_vec3_t g_stage_world_scratch[ACTOR_COUNT][T3_VERTEX_COUNT];
 #if defined(T3_ORIGINAL_FIGHTER_OT)
 _Static_assert(sizeof(g_stage_world_scratch[0]) >= T3_PROJECTED_VERTEX_COUNT*sizeof(t3_psx_projected_vertex_t),
     "fighter OT needs room for every original projected vertex");
@@ -1188,11 +1184,14 @@ typedef struct {
     uint8_t shown[2];
 #if defined(T3_ORIGINAL_FIGHTER_PROJECTION)
     t3_psx_camera_matrix_t original_view;
+#endif
+#if defined(T3_ORIGINAL_FIGHTER_PROJECTION) || defined(T3_FIGHTER_LIGHTING)
+    /* The PS1 rotations of each fighter, read for the projection and for the lighting. */
     t3_psx_joint_t original_joints[2][T3_PSX_DRAW_PARTS];
     uint32_t original_mask[2];
-#if defined(T3_ORIGINAL_FIGHTER_OT)
-    uint16_t original_first[2],original_after[2];
 #endif
+#if defined(T3_ORIGINAL_FIGHTER_PROJECTION) && defined(T3_ORIGINAL_FIGHTER_OT)
+    uint16_t original_first[2],original_after[2];
 #endif
 #if defined(T3_FIGHTER_LIGHTING)
     /* Bit i: original_joints[i] holds this image's rotations, so actor i can be relit. */
@@ -1867,6 +1866,7 @@ static void original_projection_disable(actor_t* actor) {
     actor->instance.cull_backfaces=SAT_SCENE3D_CULL_SCREEN;
 #endif
 }
+#endif
 /* Before a write by actor 1's worker into g_actor_geometry[1], widens the span
  * the join invalidates. Writes outside that array were never in the join's
  * sync, and other actors' writes stay on their own CPU. */
@@ -1885,6 +1885,7 @@ static void note_worker_write(const fused_actor_context_t* context,const actor_t
 #if defined(T3_POSE_HELPER)
 static void serve_pose_helper(void) {(void)t3_pose_helper_serve();}
 #endif
+#if defined(T3_ORIGINAL_FIGHTER_PROJECTION)
 /* master: running on the Master, which takes the Slave's pose job between parts. */
 static int project_original(const fused_actor_context_t* context,actor_t* actor MASTER_PARAM) {
     const unsigned n=(unsigned)(actor-g_actors);
@@ -2333,12 +2334,16 @@ static sat_result_t prepare_fused_actors(sat_scene_t* scene) {
 #endif
 #if defined(T3_ORIGINAL_FIGHTER_PROJECTION)
         original_projection_disable(&g_actors[i]);
+#endif
 #if defined(T3_FIGHTER_LIGHTING)
-        /* Lighting reads the PS1 rotations on every path; the original
-         * projection still runs only when its view is ready. */
+        /* Lighting reads the PS1 rotations on every path, with or without the
+         * original projection; the projection still runs only when its view is ready. */
         const int joints_ready=g_fused_actors.shown[i] && t3_move_probe_copy_world(i,
             g_fused_actors.original_joints[i],&g_fused_actors.original_mask[i]);
         if(joints_ready)g_fused_actors.relight|=(uint8_t)(1u<<i);
+#endif
+#if defined(T3_ORIGINAL_FIGHTER_PROJECTION)
+#if defined(T3_FIGHTER_LIGHTING)
         if(original_view_ready && joints_ready) {
 #else
         if(original_view_ready && g_fused_actors.shown[i] && t3_move_probe_copy_world(i,g_fused_actors.original_joints[i],

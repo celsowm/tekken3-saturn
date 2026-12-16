@@ -18,11 +18,8 @@
 #include "stage_vdp2.h"
 #endif
 static t3_psx_particle_assets_t g_assets;
-#if defined(T3_ORIGINAL_FIGHTER_OT)
+/* Low WRAM in every configuration: the candidate without the original OT has room there (its High WRAM is short). */
 t3_prepared_particle_image_t g_t3_prepared_particles __attribute__((section(".wram_l")));
-#else
-t3_prepared_particle_image_t g_t3_prepared_particles T3_HOT_WRAM;
-#endif
 volatile uint32_t g_t3_particle_prepare_images,g_t3_particle_prepare_peak;
 #if defined(T3_PARTICLE_CLUT_HIST)
 volatile uint32_t g_t3_clut_hist[32];
@@ -89,6 +86,10 @@ sat_result_t t3_particle_prepare_image(void) {
 #if defined(T3_PARTICLE_MULTI_PROBE) && !defined(T3_PARTICLE_ORDERED_MASK_PROBE)
     SAT_TRY(t3_stage_particle_multi_begin(image->frame_counter));
     for(unsigned i=0;i<count;++i)if(g_t3_prepared_particles.draw[i].quad.visible) {
+        /* Without the fighters' depth order the hit sparks (models 1 and 2: effect types 1, 2, 12, 13)
+         * are drawn over the bodies that hide them on the PS1, as straight streaks that cross; leave them out. */
+        const unsigned model=T3_PSX_SNAPSHOT_MODEL(&image->sprites.item[i]);
+        if(model==1u || model==2u)continue;
         const t3_psx_particle_draw_t* d=&g_t3_prepared_particles.draw[i];
         const uint8_t* pattern=t3_psx_particle_pattern(&g_assets,d->pattern);uint16_t palette[16];
         if(!pattern || !t3_psx_particle_palette(&g_assets,d->clut,palette))return SAT_ERR_VERIFY_FAILED;

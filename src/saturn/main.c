@@ -374,9 +374,10 @@ static uint32_t g_keys[FACE_CAP];
 #else
 static uint32_t g_keys[FACE_CAP] T3_HOT_WRAM;
 #endif
-#if defined(T3_HIGH_SORT_KEYS) || defined(T3_HIGH_WORK_BUFFERS)
+#if defined(T3_HIGH_SORT_KEYS) || (defined(T3_HIGH_WORK_BUFFERS) && defined(T3_ORIGINAL_FIGHTER_OT))
 static uint16_t g_order[FACE_CAP];
-#elif defined(T3_MIXED_OT_DIAGNOSTIC)
+#elif defined(T3_MIXED_OT_DIAGNOSTIC) || !defined(T3_ORIGINAL_FIGHTER_OT)
+/* Without the original OT (the plain-compose candidate) High WRAM is short: the order goes to Low. */
 static uint16_t g_order[FACE_CAP] __attribute__((section(".wram_l")));
 #else
 static uint16_t g_order[FACE_CAP] T3_HOT_WRAM;
@@ -708,7 +709,12 @@ static t3_ball_backdrop_t g_ball_backdrop;
  * button is pressed. The original's picture is 216 x 204 of 384 x 480 coordinates at (76, 128) on a frame of 240 x 236 at (64, 112); the
  * x' = x * 20 / 23 and y' = (y - 20) / 2 mapping of the HUD puts them here. The picture (shrunk to 192 x 102 by pack_ball_howto.py) is read on
  * first use and kept in VDP1 VRAM; the scene's face array is in use, so it has its own buffer in High Work RAM. */
+#if defined(T3_BALL_PROGRAM)
+/* Ball: High WRAM .bss is full against its 0x3d00 stack reserve; the palette is read once, so Low holds it. */
+static uint16_t g_how_to_palette[256] __attribute__((section(".wram_l")));
+#else
 static uint16_t g_how_to_palette[256];
+#endif
 static uint8_t g_how_to_pending;
 static void how_to_page(void) {
     static sat_vdp1_texture_t picture;
@@ -3334,6 +3340,8 @@ int main(void) {
             pad0.pressed&=(uint16_t)~SAT_PAD_START;
             pad1.pressed&=(uint16_t)~SAT_PAD_START;
         }
+#else
+        {}   /* closes a preceding "else" when the ladder is not built (boot-to-fight builds) */
 #endif
 #if defined(T3_BALL_PROGRAM)
         if((pad0.pressed&SAT_PAD_START)&&!g_game.match_done) {   /* START: the pause menu (next iteration, outside a frame), then the fight goes on */

@@ -151,3 +151,34 @@ A separate two-pad VS route reached Paul versus Law and the fight screen
 (`scripts/ymir_frontend_smoke.py --out <directory>`).
 The two-player Team Battle timeline can be reproduced with
 `scripts/ymir_team_flow.py --scenario two-player --out <directory>`.
+
+## 2026-12-16: member select panic fixed, full routes in Ymir
+
+Release disc `build/saturn/disc/tekken3.cue` (`missing_features` empty), LibSaturn
+prefix as of 2026-12-14 20:31 (it added exec read progress and loading bars).
+
+Found and fixed: `team_member_select` uploaded text group 1 a second time after
+the size page had uploaded it; `sat_tex_upload_indexed8` returned
+`SAT_ERR_CAPACITY` and `SAT_PANIC_IF_ERROR` (`menu_main.c:446`) stopped the menu
+with a black screen. The Ymir probe's `g_sat_last_panic` showed `PANC`,
+`menu_main.c`, line 446, result -3. The page now reuses the upload. The size page's
+gold highlight rectangle, drawn after the text, covered the selected number; it
+is gone and the active side's heading is gold instead.
+
+Ymir (`scripts/ymir_team_flow.py`, injected boot, no video):
+- `--scenario cpu`: size page, member select, VS screen with the team portraits
+  (fight 1 Paul vs Law), fight with the team icons in the HUD, VS screen for
+  fight 2 (King vs Law), second fight, then the TEAM BATTLE RESULT screen with
+  real portraits, defeated faces, the bout rows and YOU LOSE (field 14000).
+- `--scenario two-player`: one-member mirror, TEAM BATTLE RESULT with DRAW GAME
+  (field 10500), then the title.
+- VS and Arcade smoke (`scripts/ymir_frontend_smoke.py`) both render fights.
+- Host: the three team tests pass.
+
+Release link: the High WRAM `.bss` overran the Master stack reserve by 4 bytes
+because the newer LibSaturn grew by about 288 bytes of code. `g_lut_id`
+(practice icons) and, in the Ball program only, `g_how_to_palette` moved to Low WRAM.
+
+Not established: result-screen parity with an original capture, hardware
+behaviour, the pose cache's frame rate. `--diagnostics` still reports an
+unsupported magic/version at the final field because the final field is a menu.
