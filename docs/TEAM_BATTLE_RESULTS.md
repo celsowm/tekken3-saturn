@@ -187,3 +187,19 @@ because the newer LibSaturn grew by about 288 bytes of code. `g_lut_id`
 Not established: result-screen parity with an original capture, hardware
 behaviour, the pose cache's frame rate. `--diagnostics` still reports an
 unsupported magic/version at the final field because the final field is a menu.
+
+## 2026-12-16: original result screen captured
+
+`scripts/pcsx_redux_team_result.lua` (run through `scripts/capture_ps1_menus.py --lua ... --names
+menu-team size1 picked picked2 result-a result-b result-c result-d`) drives the USA disc in PCSX-Redux:
+title, TEAM BATTLE MODE, one member a side, then it zeroes the opponent's health (guest write, capture
+only) so the bout ends. The original `TEAM BATTLE RESULTS` is in `docs/reference/ps1-team-result.png`; the
+Saturn's current one (Ymir, `ymir_team_flow.py --scenario two-player`) is in
+`docs/reference/saturn-team-result-before.png`.
+
+Result: the screens do not match. The original has a red title bar with `TEAM BATTLE RESULTS`, the
+scrolling tile background with the `THE KING OF IRON FIST TOURNAMENT 3` banner, a `PLAYER 1` label with
+a red stripe, eight framed slots per side (the fought member with a red check mark), a yellow connecting
+line, the `YOU LOSE!` banner in the middle of the screen, a `CPU` label with a yellow stripe, and the
+numbered fight box at the bottom left. The Saturn draws plain black with a different title font, no
+frames, no labels and the message at the bottom. The gap is open; it is a layout port, not a data one.
