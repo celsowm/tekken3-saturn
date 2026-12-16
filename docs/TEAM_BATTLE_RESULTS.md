@@ -129,7 +129,12 @@ Ymir also verified a damaged survivor on the next bout: the handoff carried
 diagnostics reported `[11,141,120, 8,822,784]` for the newly entered opponent
 and surviving fighter, with `first_error` zero. Reproduce with
 `scripts/ymir_team_flow.py --scenario carry --frames 10000 --diagnostics --out <directory>`.
-Measurement of the four-entry pose cache remains open. The results page shows the numbered
+The four-entry pose cache has no eight-entry control to be measured against: with
+`-DT3_LOCAL_POSE_CACHE_ENTRIES=8` the fight program does not link (2026-12-16,
+`__bss_end` 0x060FD454, so `__bss_end + 0x3200` passes 0x6100000 by 1,620 bytes: High WRAM
+is short). Four entries is the only linkable size with the fighter packs, so no
+frame-rate difference can be reported; the cost is the cache's hit rate, which the
+probe counters read (`hits`, `misses`, `evictions`). The results page shows the numbered
 per-fight portrait grid, animates colored lines between the participating
 team portraits, and dims defeated members. Ymir verified the grid for two
 bouts; pixel-level parity with the original remains open. The fight HUD now

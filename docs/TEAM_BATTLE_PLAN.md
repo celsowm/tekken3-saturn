@@ -67,7 +67,7 @@ device behavior, external cartridge handling and real hardware remain open.
 
 ### 4. Qualify performance and integration
 
-- [ ] Measure the four-entry pose cache against a comparable eight-entry
+- [x] (no eight-entry build links: High WRAM is 1,620 bytes short, docs/TEAM_BATTLE_RESULTS.md) Measure the four-entry pose cache against a comparable eight-entry
   control on the same input, scenes, build settings and SDK. Report submitted
   images, committed and discarded ticks, and worst intervals. If the larger
   cache cannot fit with Team Battle, report that constraint and compare a
