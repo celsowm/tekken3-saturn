@@ -845,7 +845,7 @@ static void publish_owned_pose(unsigned i) {
         const uint32_t bit=t3_psx_bit(part);
         if(p->parent<0 || !(g_fk_parts[i]&t3_psx_bit((unsigned)p->parent)) || (g_fk_parts[i]&bit))continue;
         const t3_psx_joint_t* parent=&g_world_pose[i][p->parent];
-        const int32_t delta[3]={p->offset.x,p->offset.y,p->offset.z};
+        int32_t delta[3]={p->offset.x,p->offset.y,p->offset.z};
         t3_psx_joint_t* joint=&g_world_pose[i][part];
         __builtin_memset(joint,0,sizeof *joint);
         joint->rotation=parent->rotation;
@@ -866,6 +866,19 @@ static void publish_owned_pose(unsigned i) {
                 t3_psx_mul_rot(&parent->rotation,&local,&joint->rotation);
             else
 #endif
+            if(g_owned_config.character[i]==20u && k<2u) {
+                /* True Ogre's tail attachments sway as joints 5 and 6 do (FUN_80033C54), placed with the
+                 * offset of the slot they borrow: 18 that of 19, 19 that of joint 6. */
+                const unsigned borrowed=k?6u:19u;
+                t3_psx_matrix_t sway;
+                for(unsigned q=0;q<T3_PSX_DRAW_PARTS;++q)
+                    if(ACTOR_PARTS(i)[q].slot==borrowed) {
+                        delta[0]=ACTOR_PARTS(i)[q].offset.x;delta[1]=ACTOR_PARTS(i)[q].offset.y;
+                        delta[2]=ACTOR_PARTS(i)[q].offset.z;
+                    }
+                if(t3_psx_ogre_sway_matrix(f,&g_owned_config.ground_tables.trig,k,&sway))
+                    t3_psx_mul_rot(&parent->rotation,&sway,&joint->rotation);
+            } else
             if((angles[0] || angles[1] || angles[2]) &&
                t3_psx_euler_matrix(angles[0],angles[1],angles[2],&g_owned_config.ik.trig,&local))
                 t3_psx_mul_rot(&parent->rotation,&local,&joint->rotation);

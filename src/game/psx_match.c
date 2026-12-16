@@ -411,6 +411,28 @@ static int32_t ogre_scale(int32_t v,int32_t scale) {
     const int32_t a=v*scale;
     return (int16_t)(uint16_t)((uint32_t)(a<0?a+0xFF:a)>>8);
 }
+/* The sway matrix of True Ogre's slot k of the cycle 5, 6, 18, 19 (phases 0..3) from this image's amplitude. */
+__attribute__((optimize("Os")))
+int t3_psx_ogre_sway_matrix(const t3_psx_fighter_t* f,const t3_psx_trig_t* trig,unsigned k,t3_psx_matrix_t* dst) {
+    const int32_t level=f->ogre_level,amount=f->ogre_amount,tilt=f->ogre_tilt;
+    const unsigned px=((unsigned)f->ogre_sway&0x7Fu)<<5,py=((unsigned)f->ogre_sway&0x3Fu)<<6;
+    const int32_t first=((level<0?level+3:level)>>2)+256,other=((level<0?level+7:level)>>3)+256;
+    const uint8_t* sx=trig->data+2u*((px+k*0x400u)&0xFFFu);
+    const uint8_t* sy=trig->data+2u*((py+k*0x400u)&0xFFFu);
+    const int32_t x=(int16_t)(uint16_t)(sx[0]|(sx[1]<<8))*amount;
+    const int32_t y=(int16_t)(uint16_t)(sy[0]|(sy[1]<<8))*amount;
+    const int16_t angle_x=(int16_t)((x<0?x+0x1FF:x)>>9);
+    const int16_t angle_y=(int16_t)(uint16_t)(((uint32_t)(y<0?y+0xFF:y)>>8)+(uint32_t)tilt);
+    const int32_t row=k==3u?512-first:first;
+    t3_psx_matrix_t rot;
+    if(!t3_psx_euler_matrix(0,angle_x,angle_y,trig,&rot))return 0;
+    for(unsigned r=0;r<3u;++r) {
+        dst->m[r][0]=(int16_t)ogre_scale(rot.m[r][0],row);
+        dst->m[r][1]=(int16_t)ogre_scale(rot.m[r][1],other);
+        dst->m[r][2]=(int16_t)ogre_scale(rot.m[r][2],other);
+    }
+    return 1;
+}
 /* FUN_80033C54: True Ogre's joints 5 and 6 sway with a counter and his level
  * channel; each is placed with the offset of the slot it borrows. */
 static int ogre_sway(const t3_psx_match_t* match,t3_psx_fighter_t* f,const t3_psx_part_t* parts,
@@ -433,23 +455,9 @@ static int ogre_sway(const t3_psx_match_t* match,t3_psx_fighter_t* f,const t3_ps
     const int32_t level=f->ogre_level;
     int32_t amount=height*(256-level);
     amount=(amount<0?amount+0xFF:amount)>>8;
-    const unsigned px=((unsigned)f->ogre_sway&0x7Fu)<<5,py=((unsigned)f->ogre_sway&0x3Fu)<<6;
-    const int32_t first=((level<0?level+3:level)>>2)+256,other=((level<0?level+7:level)>>3)+256;
-    for(unsigned k=0;k<2u;++k) {
-        const uint8_t* sx=trig->data+2u*((px+k*0x400u)&0xFFFu);
-        const uint8_t* sy=trig->data+2u*((py+k*0x400u)&0xFFFu);
-        const int32_t x=(int16_t)(uint16_t)(sx[0]|(sx[1]<<8))*amount;
-        const int32_t y=(int16_t)(uint16_t)(sy[0]|(sy[1]<<8))*amount;
-        const int16_t angle_x=(int16_t)((x<0?x+0x1FF:x)>>9);
-        const int16_t angle_y=(int16_t)(uint16_t)(((uint32_t)(y<0?y+0xFF:y)>>8)+(uint32_t)tilt);
-        t3_psx_matrix_t rot;
-        if(!t3_psx_euler_matrix(0,angle_x,angle_y,trig,&rot))return 0;
-        for(unsigned r=0;r<3u;++r) {
-            complete[5u+k].m[r][0]=(int16_t)ogre_scale(rot.m[r][0],first);
-            complete[5u+k].m[r][1]=(int16_t)ogre_scale(rot.m[r][1],other);
-            complete[5u+k].m[r][2]=(int16_t)ogre_scale(rot.m[r][2],other);
-        }
-    }
+    f->ogre_amount=(int16_t)amount;f->ogre_tilt=(int16_t)tilt;
+    for(unsigned k=0;k<2u;++k)
+        if(!t3_psx_ogre_sway_matrix(f,trig,k,&complete[5u+k]))return 0;
     for(unsigned i=0;i<T3_PSX_DRAW_PARTS;++i) {
         if(parts[i].slot==5u)out[i].offset=borrowed[0];
         if(parts[i].slot==6u)out[i].offset=borrowed[1];

@@ -240,6 +240,14 @@ Not done, because each one needs work the port doesn't have yet
   attachment records, among 27 costume slots that have them.
 - **True Ogre's row 22:** it belongs to attachment part 19. The row's
   channel 0 vertex variants still need implementation.
+- **True Ogre's tail attachments (parts 18 and 19):** done. Joints 5 and 6 already swayed
+  (`ogre_sway`, `psx_match.c`); the attachments take the next two slots of the same cycle
+  (phases 2 and 3, the second one's first column scaled by `512 - first`), each placed with the
+  offset of the slot it borrows (18 that of 19, 19 that of joint 6). The matrices come from
+  `t3_psx_ogre_sway_matrix` (built `Os`: with it the fight program ends 32 bytes below the
+  baseline's `__bss_end`; without, 132 bytes over), called from `publish_owned_pose`. Watched on
+  Ymir (ladder self-test, True Ogre fight, frames every 12 fields): wings and tail swing and
+  nothing tears. Not compared against the original frame by frame.
 - **True Ogre's wings (row 2):** they play their own frame lists
   (`0x80095CAC` idle, `0x80095CC0` flap). In `ogre3/ogre4` the variant
   blocks are strides into the motion bank's runtime buffer, not file

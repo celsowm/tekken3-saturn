@@ -175,6 +175,7 @@ typedef struct {
     t3_psx_head_t head;
     uint8_t no_look_at;
     int16_t ogre_sway,ogre_level,ogre_target,ogre_rate; /* True Ogre's +0x1294 and level channel */
+    int16_t ogre_amount,ogre_tilt; /* this image's sway amplitude and tilt, for the tail attachments */
 #if defined(T3_PSX_HAND_CHANNELS) /* only the hand variants read them */
     t3_psx_hands_t hands;
     uint8_t hand_event_move; /* +0xBC: a hand event ran in this move, so no face shape */
@@ -367,4 +368,5 @@ void t3_psx_match_draw_screen(const t3_psx_match_t* match,unsigned i,
 static inline int t3_psx_match_fighter_shown(const t3_psx_match_t* match,unsigned i) {
     return i<T3_PSX_FIGHTERS && match->fighter[i].body.active!=0;
 }
+int t3_psx_ogre_sway_matrix(const t3_psx_fighter_t* f,const t3_psx_trig_t* trig,unsigned k,t3_psx_matrix_t* dst);
 #endif
