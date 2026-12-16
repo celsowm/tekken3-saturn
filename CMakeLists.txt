@@ -2375,6 +2375,16 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
             target_include_directories(tekken3_menu PRIVATE "${_t3_adx_dir}")
             target_compile_definitions(tekken3_menu PRIVATE T3_ADX_MUSIC_TEST=1)
         endif()
+        # The Team Battle result's background (the scrolling banner), from the same record.
+        if(T3_LOCAL_VS_RECORDS AND EXISTS "${T3_LOCAL_VS_RECORDS}/302.bin")
+            add_custom_command(OUTPUT "${_t3_menu_gen}/TEAMBG.BIN"
+                COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/pack_team_result_art.py"
+                    --result "${T3_LOCAL_VS_RECORDS}/302.bin" --out "${_t3_menu_gen}"
+                DEPENDS "${CMAKE_SOURCE_DIR}/scripts/pack_team_result_art.py"
+                    "${CMAKE_SOURCE_DIR}/scripts/pack_menu_art.py" "${T3_LOCAL_VS_RECORDS}/302.bin" VERBATIM)
+            list(APPEND _t3_stage_disc_files "${_t3_menu_gen}/TEAMBG.BIN")
+            target_compile_definitions(tekken3_menu PRIVATE T3_TEAM_RESULT_ART=1)
+        endif()
         # Tekken Force: with the private levels built, the menu starts FORCE.BIN (the real program).
         if(TARGET tekken3_force)
             target_sources(tekken3_menu PRIVATE src/game/psx_force_handoff.c src/game/force_progress.c src/saturn/force_save.c)

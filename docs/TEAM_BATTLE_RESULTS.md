@@ -204,10 +204,22 @@ line, the `YOU LOSE!` banner in the middle of the screen, a `CPU` label with a y
 numbered fight box at the bottom left. The Saturn draws plain black with a different title font, no
 frames, no labels and the message at the bottom. The gap is open; it is a layout port, not a data one.
 
-The layout is now ported (`team_result_flow`, `menu_main.c`): red title bar `TEAM BATTLE RESULTS`, the
-steel tiles scrolling behind, `PLAYER 1`/`CPU` labels with their stripes, eight framed slots per side
-(rows at the original's y, the second row moving with the team sizes), the red check on beaten members,
-the connecting line, the message banner mid-screen, the numbered bout boxes bottom left. Result in
-`docs/reference/saturn-team-result-after.png` (Ymir, one CPU run, YOU LOSE!). Still different: the
-original's translucent frames and banner (ours are opaque black), its fonts (ours are the menu fonts), the
-`KING OF IRON FIST` banner in the background, and the label stripes' exact gradient.
+The layout is now ported (`team_result_flow`, `menu_main.c`) and the differences are closed except one:
+
+- Background: the original's gradient with the gold `TEKKEN 3` strip and the `THE KING OF IRON FIST TOURNAMENT 3`
+  band, baked from the disc by `scripts/pack_team_result_art.py` (tile table of result.ovl, the system textures, font 2;
+  the gradient's stops are measured from the capture). `docs/reference/ps1-team-result-no-message.png` is the
+  original with the message hidden (a face button), taken with `scripts/pcsx_redux_team_bg.lua`.
+- Fonts: the original's own (TEXT.BIN group 4): title and labels font 1 white, verdict font 2 teal, bout numbers and
+  VS font 0.
+- Translucency: slots, bout boxes and the verdict's brown band are VDP1 mesh sprites over the picture. VDP2 colour
+  calculation showed no blend on this 704-wide screen, so the mesh (a checkerboard) is what is used.
+- Label stripes: five steps fading away from the label.
+- Faces: `team_faces_load` now also copies the face palette into the master palette; the text uploads that
+  follow write the whole master palette back to colour RAM and had turned the faces to noise.
+
+Still different: the banner strip and its text do not scroll (the original moves them every frame; the picture
+is one baked bitmap, and the two move at different speeds and periods), and the bouts' boxes are a mesh over the
+gradient where the original's are black. Result: `docs/reference/saturn-team-result-after.png` (Ymir, CPU run, YOU LOSE!).
+Ymir with a different pad timing once stopped on the `FIGHT 2` VS screen (King against Yoshimitsu) for 7000
+frames; two other timings reach the result. Not investigated.

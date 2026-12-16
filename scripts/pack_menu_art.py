@@ -431,6 +431,21 @@ def texts(exe, out):
         add(name, 2, f'c{colour + 16 * font}', font, string)
     for digit in range(10):
         add(f'FR_DIGIT{digit}', 2, 'c22', 1, str(digit))
+    # Group 4: the Team Battle result (result FUN_800EF4AC; docs/reference/ps1-team-result.png). The title and the
+    # side labels are font 1 white (colour 22), the verdict font 2 teal (35), the bout numbers and VS font 0 white
+    # (6): codes 208, 224, 240 (the select's, which is not on screen then; 8..191 are the faces').
+    for code, k, name in ((208, 22, 'w1'), (224, 35, 't2'), (240, 6, 'w0')):
+        palettes.append((4, code, [(v & 0x7FFF) | 0x8000 if v else 0 for v in fonts.palette(k)]))
+        code_of[(4, name)] = code
+    for name, block, font, string in (
+            ('TR_TITLE', 'w1', 1, 'TEAM BATTLE RESULTS'), ('TR_P1', 'w1', 1, 'PLAYER 1'),
+            ('TR_P2', 'w1', 1, 'PLAYER 2'), ('TR_CPU', 'w1', 1, 'CPU'),
+            ('TR_WIN', 't2', 2, 'YOU WIN!'), ('TR_LOSE', 't2', 2, 'YOU LOSE!'), ('TR_DRAW', 't2', 2, 'DRAW GAME'),
+            ('TR_P1WINS', 't2', 2, 'PLAYER-1 WINS!'), ('TR_P2WINS', 't2', 2, 'PLAYER-2 WINS!'),
+            ('TR_VS', 'w0', 0, 'VS')):
+        add(name, 4, block, font, string)
+    for number in range(1, 17):
+        add(f'TR_NUM{number}', 4, 'w0', 0, f'{number}.')
     blob = bytearray(b'T3TX0001' + struct.pack('>HH', len(palettes), len(pictures)))
     for group, code, words in palettes:
         blob += struct.pack('>BB16H', group, code, *words)
