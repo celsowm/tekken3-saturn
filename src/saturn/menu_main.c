@@ -1324,12 +1324,21 @@ typedef struct {
     int winner;  /* 0 = p1, 1 = p2, -1 = draw */
 } team_fight_record_t;
 
+/* A line between two points in the 352-wide units. */
+static void result_segment(int xa,int ya,int xb,int yb,unsigned code) {
+    const sat_line_cmd_t line={(int16_t)dx(xa*2-SCREEN_W/2),(int16_t)(ya-SCREEN_H/2),
+        (int16_t)dx(xb*2-SCREEN_W/2),(int16_t)(yb-SCREEN_H/2),(uint16_t)code,0};
+    (void)sat_vdp1_draw_line(&line);
+}
+
 static int team_result_flow(void) {
     pads_t pads;
     SAT_PANIC_IF_ERROR(load_backdrop("TITLEBG.BIN"));
     SAT_PANIC_IF_ERROR(cache_portraits());
     SAT_PANIC_IF_ERROR(team_faces_load());
-    backdrop_show(1);
+    SAT_PANIC_IF_ERROR(load_bitmap("TILEBG.BIN",TILE_BASE,TILE_BANK,MENU_BG_W,512,512));
+    (void)sat_vdp2_layer_set_enabled(SAT_VDP2_NBG1,1);
+    backdrop_show(0);
     fade(0);
     result_music();
 
@@ -1396,52 +1405,60 @@ static int team_result_flow(void) {
 
     for(unsigned f=0,t0=g_now;f<1800u;f=g_now-t0) {
         frame_begin(&pads);
-        rect(0,0,SCREEN_W,SCREEN_H,CODE_BLACK);
-        text(2,"TEAM BATTLE RESULT",MENU_BG_W/2,8);
+        /* The original's layout (docs/reference/ps1-team-result.png, 368 x 480) in this screen's 352 x 448. */
+        (void)sat_vdp2_layer_set_scroll(SAT_VDP2_NBG1,0,(int32_t)((f*3u/2u)&511u)<<16);
+        rect(0,20,SCREEN_W,34,CODE_P1);
+        text(2,"TEAM BATTLE RESULTS",MENU_BG_W/2,26);
+        const int row_h=59,row1=93;
+        const int row2=(192+30*(5-(int)((p1_members+p2_members+1u)/3u)))*448/480;
+        for(unsigned side=0;side<2;++side) {
+            const unsigned count=side?p2_members:p1_members;
+            const int y=side?row2:row1;
+            const char* name=side?((team_data.human_mask&2)?"PLAYER 2":"CPU"):((team_data.human_mask&1)?"PLAYER 1":"CPU");
+            rect(side?MENU_BG_W*2-300:0,side?y+row_h+10:y-17,300,4,side?CODE_GOLD:CODE_P1);
+            text(2,name,side?MENU_BG_W-34:46,side?y+row_h+14:y-30);
+            for(unsigned i=0;i<8;++i) {
+                const int x=38+(int)i*34;
+                rect(x*2,y,66,row_h,CODE_BLACK);
+                rect(x*2,y,66,1,CODE_BAR_EDGE);rect(x*2,y+row_h-1,66,1,CODE_BAR_EDGE);
+                rect(x*2,y,2,row_h,CODE_BAR_EDGE);rect(x*2+64,y,2,row_h,CODE_BAR_EDGE);
+                if(i>=count)continue;
+                const unsigned id=team_data.member[side][i];
+                if(id<T3_SELECT_FIGHTERS)team_face(id,x+17,y+row_h/2);
+                if(i<g_team_handoff.index[side]) {   /* beaten: the red check mark */
+                    const int cx=x+17,cy=y+row_h/2;
+                    for(int k=-1;k<=1;++k) {
+                        result_segment(cx-9+k,cy,cx-3+k,cy+10,CODE_P1);
+                        result_segment(cx-3+k,cy+10,cx+10+k,cy-14,CODE_P1);
+                    }
+                }
+            }
+        }
         /* Replay the lines between the actual opponents over eight frames. */
         for(unsigned i=0;i<num_fights && i<=(unsigned)fight_replay_idx;++i) {
             unsigned step=i<(unsigned)fight_replay_idx?8u:(unsigned)fight_replay_timer;
             if(step>8u)step=8u;
             if(!step)continue;
-            const int x0=MENU_BG_W-(int)p1_members*40+40+(int)fights[i].p1_index*80;
-            const int x1=MENU_BG_W-(int)p2_members*40+40+(int)fights[i].p2_index*80;
-            int xa=x0,ya=103,xb=x0+(x1-x0)*(int)step/8,yb=103+36*(int)step/8;
-            if(fights[i].winner==1) {
-                xa=x1;ya=139;xb=x1+(x0-x1)*(int)step/8;yb=139-36*(int)step/8;
-            }
-            const unsigned code=fights[i].winner==0?CODE_P1:fights[i].winner==1?CODE_GOLD:CODE_GREY;
-            const sat_line_cmd_t line={(int16_t)dx(xa-SCREEN_W/2),(int16_t)(ya-SCREEN_H/2),
-                (int16_t)dx(xb-SCREEN_W/2),(int16_t)(yb-SCREEN_H/2),(uint16_t)code,0};
-            (void)sat_vdp1_draw_line(&line);
+            const int x0=38+17+(int)fights[i].p1_index*34,x1=38+17+(int)fights[i].p2_index*34;
+            int xa=x0,ya=row1+row_h,xb=x0+(x1-x0)*(int)step/8,yb=ya+(row2-ya)*(int)step/8;
+            if(fights[i].winner==1) {xa=x1;ya=row2;xb=x1+(x0-x1)*(int)step/8;yb=ya-(ya-(row1+row_h))*(int)step/8;}
+            result_segment(xa,ya,xb,yb,fights[i].winner==0?CODE_P1:fights[i].winner==1?CODE_GOLD:CODE_GREY);
         }
-        for(unsigned side=0;side<2;++side) {
-            const unsigned count=side?p2_members:p1_members;
-            const int row=side?139:49;
-            for(unsigned i=0;i<count;++i) {
-                unsigned id=team_data.member[side][i];
-                int x=(MENU_BG_W-(int)count*40)/2+20+(int)i*40,y=row+27;
-                if(id<T3_SELECT_FIGHTERS) {
-                    if(i<g_team_handoff.index[side])team_face_defeated(id,x,y);
-                    else team_face(id,x,y);
-                }
-            }
-        }
-        /* FUN_800EE870: the result grid has room for every possible bout,
-         * with both faces and a colored result as each fight is replayed. */
+        /* FUN_800EE870: the numbered bouts, bottom left, three to a row. */
         const unsigned boxes=p1_members+p2_members-1u;
+        const unsigned grid_rows=(boxes+2u)/3u;
         for(unsigned i=0;i<boxes && i<TEAM_RESULT_MAX_FIGHTS;++i) {
-            const int x=20+(int)(i%3)*104,y=226+(int)(i/3)*32;
+            const int x=20+(int)(i%3)*104,y=440-(int)grid_rows*32+(int)(i/3)*32;
             const int revealed=i<num_fights && (i<(unsigned)fight_replay_idx ||
                 (i==(unsigned)fight_replay_idx && fight_replay_state>0));
-            char number[3]={(char)('0'+(i+1u)/10u),(char)('0'+(i+1u)%10u),0};
+            char number[4]={(char)('0'+(i+1u)/10u),(char)('0'+(i+1u)%10u),'.',0};
             rect(x*2,y,192,30,CODE_BAR);
-            text(1,i<9?number+1:number,x+8,y+7);
-            text(1,"VS",x+48,y+7);
+            text(1,i<9?number+1:number,x+12,y+7);
             if(revealed) {
-                team_face_small(fights[i].p1_member,x+26,y+15);
-                team_face_small(fights[i].p2_member,x+72,y+15);
-                const unsigned color=fights[i].winner==0?CODE_P1:fights[i].winner==1?CODE_GOLD:CODE_GREY;
-                rect(x*2,y+28,192,2,color);
+                team_face_small(fights[i].p1_member,x+40,y+15);
+                text(1,"VS",x+60,y+7);
+                team_face_small(fights[i].p2_member,x+82,y+15);
+                rect(x*2,y+28,192,2,fights[i].winner==0?CODE_P1:fights[i].winner==1?CODE_GOLD:CODE_GREY);
             }
         }
 
@@ -1460,9 +1477,9 @@ static int team_result_flow(void) {
         if(fight_replay_idx >= (int)num_fights) {
             if(msg_timer < 1800) msg_timer++;
             if(msg_visible) {
-                int msg_y = 410 + msg_slide;
-                if(msg_y > 410) msg_y = 410;
-                text(2,msg,MENU_BG_W/2,msg_y);
+                const int off=msg_slide*12;
+                rect(off*2+150,205,404,40,CODE_BLACK);
+                text(2,msg,MENU_BG_W/2+off,215);
             }
 
         }
@@ -1492,8 +1509,9 @@ static int team_result_flow(void) {
         }
 
         frame_end();
-        if((pads.pad[0].pressed|pads.pad[1].pressed)&SAT_PAD_START)return 1;
+        if((pads.pad[0].pressed|pads.pad[1].pressed)&SAT_PAD_START){(void)sat_vdp2_layer_set_enabled(SAT_VDP2_NBG1,0);return 1;}
     }
+    (void)sat_vdp2_layer_set_enabled(SAT_VDP2_NBG1,0);
     return 0;
 }
 

@@ -203,3 +203,11 @@ a red stripe, eight framed slots per side (the fought member with a red check ma
 line, the `YOU LOSE!` banner in the middle of the screen, a `CPU` label with a yellow stripe, and the
 numbered fight box at the bottom left. The Saturn draws plain black with a different title font, no
 frames, no labels and the message at the bottom. The gap is open; it is a layout port, not a data one.
+
+The layout is now ported (`team_result_flow`, `menu_main.c`): red title bar `TEAM BATTLE RESULTS`, the
+steel tiles scrolling behind, `PLAYER 1`/`CPU` labels with their stripes, eight framed slots per side
+(rows at the original's y, the second row moving with the team sizes), the red check on beaten members,
+the connecting line, the message banner mid-screen, the numbered bout boxes bottom left. Result in
+`docs/reference/saturn-team-result-after.png` (Ymir, one CPU run, YOU LOSE!). Still different: the
+original's translucent frames and banner (ours are opaque black), its fonts (ours are the menu fonts), the
+`KING OF IRON FIST` banner in the background, and the label stripes' exact gradient.
