@@ -59,16 +59,16 @@ typedef struct {
  * hand_variant_rows): the vertices of projected block `block` and the skin
  * records (record << 2 | influence) that its variants move, then per variant
  * 0..T3_HAND_VARIANTS-1 and the base (index T3_HAND_VARIANTS) their positions;
- * a variant whose bit in `present` is clear keeps the current block. */
+ * a variant whose `select` entry is 255 keeps the current block. The wings (channel 2) have 40. */
 #define T3_HAND_VARIANTS 10u
 typedef struct {
     uint8_t channel,block;
-    uint16_t vertex_count,record_count,present;
+    uint16_t vertex_count,record_count,count; /* count: the variants; the base is variant `count` */
     const uint16_t* vertices;
     const uint16_t* records;
     const int16_t (*coords)[3];    /* [distinct blocks][vertex_count] */
     const int16_t (*positions)[3]; /* [distinct blocks][record_count] */
-    const uint8_t* select;         /* [T3_HAND_VARIANTS + 1]: variant (the base last) to its distinct block */
+    const uint8_t* select;         /* [count + 1]: variant (the base last) to its distinct block */
 } t3_hand_variant_row_t;
 
 typedef struct {

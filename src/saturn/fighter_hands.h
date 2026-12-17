@@ -14,7 +14,7 @@ int t3_fighter_hands_active(unsigned actor);
 /* Shows variant `variant[channel]` on each row whose shown one differs. Call
  * on the CPU that skins the actor, before it does; returns 1 when anything
  * changed (another CPU's cached copy of the skin records is then stale). */
-int t3_fighter_hands_apply(unsigned actor,sat_skin_asset_t* skin,const uint8_t variant[2]);
+int t3_fighter_hands_apply(unsigned actor,sat_skin_asset_t* skin,const uint8_t variant[3]);
 /* On the other CPU after an apply that changed something: drops its cached
  * copies of every row's skin records and block positions. */
 sat_result_t t3_fighter_hands_sync(unsigned actor,sat_skin_asset_t* skin);

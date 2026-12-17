@@ -59,3 +59,26 @@ void t3_psx_hands_step(t3_psx_hands_t* h) {
         h->variant[c]=variant_of(h->current[c]);
     }
 }
+
+/* The frame lists at 0x80095CAC and 0x80095CC0 (the same bytes in both releases); 255 ends one. */
+static const uint8_t WING_OPEN[20]={0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,255,255,0};
+static const uint8_t WING_BEAT[36]={16,17,18,18,19,20,20,21,22,22,23,24,24,25,26,26,27,28,28,29,30,30,31,32,32,33,34,34,35,36,36,37,38,38,39,255};
+
+void t3_psx_wings_step(t3_psx_hands_t* h,int air_free) {
+    if(!h->wing_phase) {
+        if(!air_free){if(h->wing_frame)--h->wing_frame;}
+        else {
+            h->wing_frame=(uint8_t)(h->wing_frame+2u);
+            if(h->wing_frame>=sizeof WING_OPEN || WING_OPEN[h->wing_frame]==255){h->wing_phase=1;h->wing_frame=0;h->wing_first=1;}
+        }
+    } else {
+        unsigned steps=1u;
+        if(h->wing_first){steps=2u;h->wing_first=0;}
+        h->wing_frame=(uint8_t)(h->wing_frame+steps);
+        if(h->wing_frame>=sizeof WING_BEAT || WING_BEAT[h->wing_frame]==255) {
+            if(!air_free){h->wing_frame=0x10;h->wing_phase=0;}
+            else h->wing_frame=0;
+        }
+    }
+    h->wing_variant=h->wing_phase?WING_BEAT[h->wing_frame]:WING_OPEN[h->wing_frame];
+}

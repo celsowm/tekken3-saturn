@@ -150,7 +150,7 @@ def parse_texmap(data,start,end,counts,with_uv=False):
     if len(padding)>3 or any(padding):raise KmdError("unexpected KMD texture padding")
     return (tuple(face_materials),tuple(face_uvs)) if with_uv else tuple(face_materials)
 
-def parse_kmd(data):
+def parse_kmd(data,wings=None):
     if len(data)<KMD_HEADER+ROWS*ROW_BYTES or data[8:12]!=b"3DMK":
         raise KmdError("not a 27-row Tekken 3 KMD")
     count,scale=struct.unpack_from("<II",data)
@@ -185,8 +185,16 @@ def parse_kmd(data):
         faces,counts,double_sided,face_ot,colours=parse_faces(data,row[3],ends[row[3]])
         mats,uvs=parse_texmap(data,row[4],ends[row[4]],counts,with_uv=True)
         variant_coords=()
-        if i in variants and variants[i][1]:
+        if i in variants and not variants[i][1] and wings:
+            # True Ogre's row 2: entry 0 is the base block, entries 1..40 are strides into the motion
+            # bank's wing section (section 11 or 12), the same size as the base block each.
+            stride=len(wings)//(len(variants[i])-1)
+            blocks=[vert]+[parse_vertex(wings,k*stride,(k+1)*stride) for k in range(len(variants[i])-1)]
+        elif i in variants and variants[i][1]:
             blocks=[parse_vertex(data,at,ends[at]) if at else None for at in variants[i]]
+        else:
+            blocks=None
+        if blocks:
             variant_coords=tuple(b.coords if b and b.imports_local==vert.imports_local and
                                  b.imports_global==vert.imports_global and b.posts==vert.posts and
                                  len(b.coords)==len(vert.coords) else None for b in blocks)
@@ -440,8 +448,9 @@ def face_tones(textures,face_textures,luts):
 # FighterHandPoses' channel per variant row (3dmk-models.md, vertex variants): channel 0 drives
 # part 16's hand, or the head (rows 19, 20) for Kuma, Panda and Gon; channel 1 part 12's hand.
 # True Ogre's rows 2 and 22 follow his wing frames and level channel, not shown here.
-VARIANT_CHANNELS={14:1,18:0,19:0,20:0}
+VARIANT_CHANNELS={14:1,18:0,19:0,20:0,2:2} # channel 2: True Ogre's wing variant (row 2)
 HAND_VARIANTS=10 # channel values 0..0x206 select variants 0-9
+WING_VARIANTS=40 # the wing frame lists select variants 0-39
 
 def hand_variants(kmd,source,base):
     """Each variant row's changes, as skin record positions and KMD vertex positions.
@@ -464,7 +473,8 @@ def hand_variants(kmd,source,base):
     for part,ri in drawn_rows(kmd):
         row=kmd.rows[ri]
         if ri not in VARIANT_CHANNELS or not row.variant_coords:continue
-        coords=[row.variant_coords[v] if v<len(row.variant_coords) else None for v in range(HAND_VARIANTS)]
+        count=WING_VARIANTS if VARIANT_CHANNELS[ri]==2 else HAND_VARIANTS
+        coords=[row.variant_coords[v] if v<len(row.variant_coords) else None for v in range(count)]
         per_variant=[];usable=True
         for c in coords:
             if c is None:per_variant.append(None);continue

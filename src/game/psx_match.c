@@ -619,6 +619,7 @@ static int T3_SIM_IMPL(compose)(t3_psx_match_t* match,unsigned index) {
     }
 #if defined(T3_PSX_HAND_CHANNELS)
     if(HANDS_OF(c->character[index]) && !match->flow.freeze)t3_psx_hands_step(&f->hands);
+    else if(c->character[index]==20u && !match->flow.freeze)t3_psx_wings_step(&f->hands,!f->ground.in_reaction && f->ground.in_air);
 #endif
     t3_psx_part_t ogre_parts[T3_PSX_DRAW_PARTS];
     if(c->character[index]==20u) {

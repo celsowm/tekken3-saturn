@@ -1070,9 +1070,9 @@ int main(int argc, char** argv) {
     // Headless readback must finish on this thread before inspecting pixels or
     // VRAM. Otherwise host renderer lag can make tracing appear to change the
     // guest picture, and FrameSink races the renderer's callback thread.
-    saturn->configuration.video.threadedVDP1=false;
-    saturn->configuration.video.threadedVDP2=false;
-    saturn->configuration.video.threadedDeinterlacer=false;
+    saturn->configuration.swRenderer.threadedVDP1=false;
+    saturn->configuration.swRenderer.threadedVDP2=false;
+    saturn->configuration.swRenderer.threadedDeinterlacer=false;
     saturn->EnableSH2CacheEmulation(args.sh2_cache);
     saturn->LoadIPL(std::span<uint8_t, ymir::sys::kIPLSize>(bios.data(), ymir::sys::kIPLSize));
     if (args.smpc_configured) {
@@ -2320,7 +2320,7 @@ int main(int argc, char** argv) {
     j.key("synchronous_video_readback");j.value(true);
     j.key("nominal_refresh_hz");j.value(static_cast<uint64_t>(
         saturn->GetVideoStandard()==ymir::core::config::sys::VideoStandard::PAL?50:60));
-    const RatioU32 clock_factor=saturn->configuration.system.sh2ClockFactor;
+    const auto clock_factor=saturn->configuration.system.sh2ClockFactor.Get();
     j.key("sh2_clock_factor_num");j.value(static_cast<uint64_t>(clock_factor.Numerator()));
     j.key("sh2_clock_factor_den");j.value(static_cast<uint64_t>(clock_factor.Denominator()));
     j.key("header_application_address");j.value(static_cast<uint64_t>(master_instructions.app_pc));

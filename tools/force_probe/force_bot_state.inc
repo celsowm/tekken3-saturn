@@ -37,7 +37,7 @@ uint32_t g_pad_bot_stuck = 0;
 int32_t g_pad_bot_z_bias = 2200;
 uint32_t g_pad_bot_bias_until = 0;
 
-uint32_t g_pad_bot_match = 0x0608d6f0u;
+uint32_t g_pad_bot_match = 0x0608d508u;
 uint32_t g_pad_bot_force_offset = 0x58u;
 
 uint8_t bot_read8(uint32_t address) {

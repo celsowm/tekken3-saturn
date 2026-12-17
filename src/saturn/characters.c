@@ -1202,7 +1202,7 @@ typedef struct {
 #endif
 #if defined(T3_FIGHTER_HAND_VARIANTS)
     /* Per actor the variant of each hand channel, and whether its CPU changed one. */
-    uint8_t hand_variant[2][2],hands_changed[2];
+    uint8_t hand_variant[2][3],hands_changed[2];
 #endif
 #if defined(T3_NATIVE_PHASE_PROBE)
     t3_character_phase_profile_t phase;
@@ -2337,7 +2337,7 @@ static sat_result_t prepare_fused_actors(sat_scene_t* scene) {
         g_actors[i].mesh.vertex_count=g_actors[i].vertex_count;
         g_actors[i].instance.world=NULL;
 #if defined(T3_FIGHTER_HAND_VARIANTS)
-        for(unsigned c=0;c<2u;++c)g_fused_actors.hand_variant[i][c]=(uint8_t)t3_move_probe_hand_variant(i,c);
+        for(unsigned c=0;c<3u;++c)g_fused_actors.hand_variant[i][c]=(uint8_t)t3_move_probe_hand_variant(i,c);
 #endif
 #if defined(T3_ORIGINAL_FIGHTER_PROJECTION)
         original_projection_disable(&g_actors[i]);

@@ -40,7 +40,7 @@ int32_t g_pad_bot_stuck_x = 0;   // player x last frame, for clamp detection
 int32_t g_pad_bot_z_bias = 2200;
 uint32_t g_pad_bot_bias_until = 0;
 
-uint32_t g_pad_bot_match = 0x0608d6f0u;   // --pad-bot-match (the _g_owned_match symbol)
+uint32_t g_pad_bot_match = 0x0608d508u;   // --pad-bot-match (the _g_owned_match symbol)
 uint32_t g_pad_bot_force_offset = 0x58u; // --pad-bot-force-offset (offsetof(t3_psx_match_t, force))
 
 uint8_t bot_read8(uint32_t address) {
@@ -861,6 +861,14 @@ ymir::peripheral::Button force_bot_buttons(uint32_t frame) {
         }
         const int first = s.enemy_active_first[target];
         const int last = s.enemy_active_last[target];
+        if (g_pad_bot_log != nullptr && s.level == 1 && s.camera_x > 4050 && (frame % 8u) == 0u) {
+            std::fprintf(g_pad_bot_log,
+                         "DBGL2 frame=%u cam=%d px=%d pz=%d target=%d dx=%d dz=%d "
+                         "ehp0=%d ehp1=%d ex0=%d ez0=%d ex1=%d ez1=%d\n",
+                         frame, s.camera_x, s.player_x, s.player_z, target, dx, dz,
+                         s.enemy_health[0] >> 16, s.enemy_health[1] >> 16,
+                         s.enemy_x[0], s.enemy_z[0], s.enemy_x[1], s.enemy_z[1]);
+        }
         static const int tas_z = std::getenv("PROBE_BOT_TAS_Z") != nullptr
                                      ? std::atoi(std::getenv("PROBE_BOT_TAS_Z"))
                                      : 260;

@@ -9,7 +9,7 @@
 #include "fighter_pack.h"
 #include "saturn/parallel.h"
 
-enum { MAX_ROWS=4u, BASE=T3_HAND_VARIANTS };
+enum { MAX_ROWS=4u };
 
 static uint8_t g_on[2],g_shown[2][MAX_ROWS];
 
@@ -30,19 +30,19 @@ int t3_fighter_hands_load(unsigned actor,sat_skin_asset_t* skin) {
     if(!pack->hand_row_count || pack->hand_row_count>MAX_ROWS)return 0;
     for(uint32_t r=0;r<pack->hand_row_count;++r) {
         const t3_hand_variant_row_t* row=&pack->hand_rows[r];
-        const int16_t (*base)[3]=row->positions+row->select[BASE]*row->record_count;
+        const int16_t (*base)[3]=row->positions+row->select[row->count]*row->record_count;
         for(uint32_t k=0;k<row->record_count;++k) {
             const int16_t* p=record_position(skin,row->records[k]);
             if(!p || p[0]!=base[k][0] || p[1]!=base[k][1] || p[2]!=base[k][2])return 0;
         }
         int16_t (*block)[3]=block_positions(pack,row);
-        const int16_t (*coords)[3]=row->coords+row->select[BASE]*row->vertex_count;
+        const int16_t (*coords)[3]=row->coords+row->select[row->count]*row->vertex_count;
         for(uint32_t k=0;k<row->vertex_count;++k) {
             const uint16_t v=row->vertices[k];
             if(v>=pack->projected[row->block].own_count || block[v][0]!=coords[k][0] ||
                block[v][1]!=coords[k][1] || block[v][2]!=coords[k][2])return 0;
         }
-        g_shown[actor&1u][r]=BASE;
+        g_shown[actor&1u][r]=(uint8_t)row->count;
     }
     g_on[actor&1u]=1u;
     return 1;
@@ -50,15 +50,15 @@ int t3_fighter_hands_load(unsigned actor,sat_skin_asset_t* skin) {
 
 int t3_fighter_hands_active(unsigned actor) {return g_on[actor&1u];}
 
-int t3_fighter_hands_apply(unsigned actor,sat_skin_asset_t* skin,const uint8_t variant[2]) {
+int t3_fighter_hands_apply(unsigned actor,sat_skin_asset_t* skin,const uint8_t variant[3]) {
     if(!g_on[actor&1u])return 0;
     const t3_fighter_pack_t* pack=t3_fighter_pack(actor);
     int changed=0;
     for(uint32_t r=0;r<pack->hand_row_count;++r) {
         const t3_hand_variant_row_t* row=&pack->hand_rows[r];
-        const unsigned v=variant[row->channel&1u];
+        const unsigned v=variant[row->channel%3u];
         /* A zero table entry keeps the block shown before. */
-        if(v>=T3_HAND_VARIANTS || !((row->present>>v)&1u) || g_shown[actor&1u][r]==v)continue;
+        if(v>=row->count || row->select[v]==255u || g_shown[actor&1u][r]==v)continue;
         g_shown[actor&1u][r]=(uint8_t)v;
         int16_t (*block)[3]=block_positions(pack,row);
         const int16_t (*coords)[3]=row->coords+row->select[v]*row->vertex_count;

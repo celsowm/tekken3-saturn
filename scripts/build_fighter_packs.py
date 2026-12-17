@@ -25,7 +25,7 @@ from extract_psx_hud import extract_name, system_textures
 from extract_psx_sfx import all_voice_codes, arc_member, vab_sound
 from build_stage_packs import EXE_BASE, EXE_HEADER, STAGE_RECORDS, STAGE_RECORD_BYTES, fighter_home, usa_file_offset
 from fighter_roster import COMMON_RECORD, FORCE_ENEMIES, ROSTER, is_force_enemy, STAGE_NUMBERS, bank_record, body_radii, filter_words, records
-from kmd_to_ska import HAND_VARIANTS, parse_kmd
+from kmd_to_ska import HAND_VARIANTS, parse_kmd # noqa: F401
 from psx_character_textures import load_character_vram
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -199,6 +199,19 @@ def lighting_data(lighting):
 ROWS_ONLY = None
 
 
+def wing_blocks(bank):
+    """True Ogre's wing section of a type 14 motion bank (sections 11, 12: the vertex blocks of row 2's
+    variants, 40 of them; divmot-banks.md altModel), or None. Section 11 serves the model of
+    costume slot 26, section 12 slot 27's: the first non-empty one of the file's own."""
+    if not bank.exists():
+        return None
+    data = bank.read_bytes()
+    if data[1] != 14:
+        return None
+    b = struct.unpack_from('<15I', data, 4)
+    return data[b[11]:b[12]] or None
+
+
 def hand_variant_rows(variants, mesh, put, rows_only=None, bulk=None):
     """The hand-variant rows (kmd_to_ska.hand_variants) as t3_hand_variant_row_t records, their
     arrays placed with `put`: channel, projected block, the moved vertices and changed skin
@@ -208,7 +221,7 @@ def hand_variant_rows(variants, mesh, put, rows_only=None, bulk=None):
     rows = b''
     variants = [v for v in variants if rows_only is None or v['row'] in rows_only]
     for v in variants:
-        present = sum(1 << i for i, c in enumerate(v['coords'][:HAND_VARIANTS]) if c is not None)
+        count = len(v['coords']) - 1 # the variants; the base follows them
         zero_v, zero_r = [(0, 0, 0)] * len(v['vertices']), [(0, 0, 0)] * len(v['records'])
         coords = [c if c is not None else zero_v for c in v['coords']]
         positions = [p if p is not None else zero_r for p in v['positions']]
@@ -221,13 +234,15 @@ def hand_variant_rows(variants, mesh, put, rows_only=None, bulk=None):
             if key not in distinct:
                 distinct.append(key)
             select.append(distinct.index(key))
+        # A variant that keeps the current block has no pose of its own: 255.
+        select = [i if (k == count or v['coords'][k] is not None) else 255 for k, i in enumerate(select)]
         at = [put(struct.pack(f">{len(v['vertices'])}H", *v['vertices']), 2),
               put(struct.pack(f">{len(v['records'])}H", *(r << 2 | k for r, k in v['records'])), 2),
               (bulk or put)(b''.join(struct.pack('>3h', *q) for c, _ in distinct for q in c), 2),
               (bulk or put)(b''.join(struct.pack('>3h', *q) for _, p in distinct for q in p), 2),
               put(bytes(select), 1)]
         rows += struct.pack('>BBHHH5I', v['channel'], blocks[v['part'], v['row']], len(v['vertices']),
-                            len(v['records']), present, *at)
+                            len(v['records']), count, *at)
     return rows, len(variants)
 
 
@@ -397,7 +412,7 @@ def build(fighter, raw, exe, system_vram, libsaturn, scratch, texture_cap=0, han
           dynamics=False):
     r = records(fighter)
     arc = (raw / f"{r['arc']:03}.bin").read_bytes()
-    model = parse_kmd((raw / f"{r['kmd']:03}.bin").read_bytes())
+    model = parse_kmd((raw / f"{r['kmd']:03}.bin").read_bytes(), wing_blocks(raw / f"{r['bank']:03}.bin"))
     kmd_to_ska.SKIP_PARTS = frozenset()
     enemy = is_force_enemy(fighter)
     if fighter.name.upper().startswith('MOKUJIN'):

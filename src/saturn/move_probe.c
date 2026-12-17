@@ -1455,7 +1455,8 @@ int t3_move_probe_fighter_shown(unsigned i) {
 }
 unsigned t3_move_probe_hand_variant(unsigned i,unsigned channel) {
 #if defined(T3_ENABLE_PSX_OWNED_MATCH) && defined(T3_PSX_HAND_CHANNELS)
-    if(i<2u && channel<2u && g_active)return g_owned_match.fighter[i].hands.variant[channel];
+    if(i<2u && channel<3u && g_active)
+        return channel==2u?g_owned_match.fighter[i].hands.wing_variant:g_owned_match.fighter[i].hands.variant[channel];
 #else
     (void)i;(void)channel;
 #endif
