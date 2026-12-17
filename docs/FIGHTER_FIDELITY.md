@@ -252,6 +252,17 @@ Not done, because each one needs work the port doesn't have yet
   (`0x80095CAC` idle, `0x80095CC0` flap). In `ogre3/ogre4` the variant
   blocks are strides into the motion bank's runtime buffer, not file
   offsets, so they can't be exported the way the hand rows are.
+  **Where the blocks are (2026-12-16):** in the motion bank's sections 11 and 12 (bank type 14,
+  `98 + 4·slot` records 202 and 206). Section 11 serves slot 26, 27040 bytes = 40 blocks of
+  0x2A4; section 12 serves slot 27, 23360 bytes = 40 blocks of 0x248. Each block has the size of
+  the model's own row 2 vertex block (variant k is at `(k-1)·stride`), so they export like the
+  hand rows once the exporter reads them from the bank. **Why it is not done:** the wing mechanism
+  is the hand-variant one, and that does not fit. Building the fight program with
+  `T3_FIGHTER_HAND_VARIANTS=ON` (which needs `T3_MASTER_SKIN_PERCENT=0`, the Master's 50% share is
+  a large part of the frame rate) overflows High WRAM by 14,260 bytes, and the wings need 40
+  variants of about 70 vertices each (the pack holds 10 for the hands) plus the frame-list
+  simulation. It would need the variant data outside High WRAM and the Master's skin share
+  switched off for True Ogre's fight only. Not built.
 - **Gon's blink-driven mouth and palette copy:** the copy swaps a 16-entry
   CLUT. It needs the LUT4 textures (Phase 1, off) and the hand channels
   (off). The default build's baked textures would need a second texture
