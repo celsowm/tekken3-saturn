@@ -370,7 +370,14 @@ T3_SIM_WRAP_ACTOR(static int,place,T3_SIM_ROOT,
  * attack shape at the start of a non-damage move during the fight and within
  * 8 frames before a damage move's active window. */
 #if defined(T3_PSX_HAND_CHANNELS)
-static void face_shape(const t3_psx_match_t* n,t3_psx_fighter_t* f,unsigned i) {
+/* The characters whose hand channels are simulated: all but True Ogre, or with the jaw variants
+ * only (T3_PSX_JAW_ONLY) the two whose jaw rows the packs carry, Kuma and Panda (11) and Gon (17). */
+#if defined(T3_PSX_JAW_ONLY)
+#define HANDS_OF(ch) ((ch)==11u || (ch)==17u)
+#else
+#define HANDS_OF(ch) ((ch)!=20u)
+#endif
+__attribute__((noinline,optimize("Os"))) static void face_shape(const t3_psx_match_t* n,t3_psx_fighter_t* f,unsigned i) {
     const t3_psx_match_config_t* c=n->config;
     if(f->vm.clock.move_changed)f->hand_event_move=0; /* cleared as the move starts */
     if(f->ground.hit_clean){t3_psx_hands_command(&f->hands,3u,c->face_hit[i],10);return;}
@@ -611,7 +618,7 @@ static int T3_SIM_IMPL(compose)(t3_psx_match_t* match,unsigned index) {
                             &f->vm.move,f->vm.clock.pose_frame,f->no_look_at,&complete[2]))return 0;
     }
 #if defined(T3_PSX_HAND_CHANNELS)
-    if(c->character[index]!=20u && !match->flow.freeze)t3_psx_hands_step(&f->hands);
+    if(HANDS_OF(c->character[index]) && !match->flow.freeze)t3_psx_hands_step(&f->hands);
 #endif
     t3_psx_part_t ogre_parts[T3_PSX_DRAW_PARTS];
     if(c->character[index]==20u) {
@@ -1348,7 +1355,7 @@ static int advance_core(t3_psx_match_t* n,t3_input_t p0,t3_input_t p1,t3_psx_rep
         if(c->start_force)force_forced_hit(n,i); /* FighterMovePhysics' bookkeeping: after this frame's flight */
 #endif
 #if defined(T3_PSX_HAND_CHANNELS)
-        if(c->character[i]!=20u)face_shape(n,f,i);
+        if(HANDS_OF(c->character[i]))face_shape(n,f,i);
 #endif
     }
 #if T3_PSX_FIGHTERS==2
@@ -1391,7 +1398,7 @@ static int advance_core(t3_psx_match_t* n,t3_input_t p0,t3_input_t p1,t3_psx_rep
                                          f->vm.clock.pose_frame,&f->events)!=1)return 0;
             if(c->character[i]==20u)ogre_events(f);
 #if defined(T3_PSX_HAND_CHANNELS)
-            else if(t3_psx_hands_event(&f->hands,f->events.hand,c->face_attack[i]))f->hand_event_move=1;
+            else if(HANDS_OF(c->character[i]) && t3_psx_hands_event(&f->hands,f->events.hand,c->face_attack[i]))f->hand_event_move=1;
 #endif
         }
         /* FightFrame runs HitApply every frame, after a KO too; the round's

@@ -9,7 +9,7 @@
 
 enum { HEADER_WORDS=64u, CHUNK_BYTES=1048576u, MAGIC=0x54334650u, VERSION=7u, DIRECTORY_WORD=26u,
        LIGHT_WORD=DIRECTORY_WORD+2u*T3_PACK_SECTIONS };
-_Static_assert(sizeof(t3_hand_variant_row_t)==24u,"pack hand variant rows");
+_Static_assert(sizeof(t3_hand_variant_row_t)==28u,"pack hand variant rows");
 _Static_assert(sizeof(t3_psx_projected_part_t)==22u*sizeof(uint32_t),"pack projected rows");
 _Static_assert(sizeof(t3_psx_part_t)==16u,"pack parts");
 _Static_assert(sizeof(t3_psx_camera_choice_t)==8u,"pack camera choices");
@@ -190,8 +190,8 @@ static __attribute__((optimize("Os"))) sat_result_t open_pack_source(unsigned ac
         if(row->block>=w[22])return SAT_ERR_VERSION;
         row->vertices=(const uint16_t*)(const void*)(store+(uintptr_t)row->vertices);
         row->records=(const uint16_t*)(const void*)(store+(uintptr_t)row->records);
-        row->coords=(const int16_t(*)[3])(const void*)(store+(uintptr_t)row->coords);
-        row->positions=(const int16_t(*)[3])(const void*)(store+(uintptr_t)row->positions);
+        /* coords and positions are camera-section offsets until t3_fighter_packs_load_banks. */
+        row->select=store+(uintptr_t)row->select;
     }
     pack->hand_rows=hands;
     pack->shadow_faces=light[7];
@@ -353,6 +353,12 @@ sat_result_t t3_fighter_packs_load_banks(void) {
         SAT_TRY(t3_fighter_pack_read(actor,T3_PACK_CAMERA,0,g_arena+at,bytes));
         pack->streams.encoded=g_arena+at;
         pack->streams.encoded_size=bytes;
+        /* The variants' bulk rides at the end of the camera section (build_fighter_packs.py). */
+        for(uint32_t r=0;r<pack->hand_row_count;++r) {
+            t3_hand_variant_row_t* row=(t3_hand_variant_row_t*)(uintptr_t)&pack->hand_rows[r];
+            row->coords=(const int16_t(*)[3])(const void*)(g_arena+at+(uintptr_t)row->coords);
+            row->positions=(const int16_t(*)[3])(const void*)(g_arena+at+(uintptr_t)row->positions);
+        }
         at=(at+bytes+15u)&~15u;
     }
 #if defined(T3_FORCE_PROGRAM)

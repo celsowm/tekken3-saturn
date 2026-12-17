@@ -30,13 +30,13 @@ int t3_fighter_hands_load(unsigned actor,sat_skin_asset_t* skin) {
     if(!pack->hand_row_count || pack->hand_row_count>MAX_ROWS)return 0;
     for(uint32_t r=0;r<pack->hand_row_count;++r) {
         const t3_hand_variant_row_t* row=&pack->hand_rows[r];
-        const int16_t (*base)[3]=row->positions+BASE*row->record_count;
+        const int16_t (*base)[3]=row->positions+row->select[BASE]*row->record_count;
         for(uint32_t k=0;k<row->record_count;++k) {
             const int16_t* p=record_position(skin,row->records[k]);
             if(!p || p[0]!=base[k][0] || p[1]!=base[k][1] || p[2]!=base[k][2])return 0;
         }
         int16_t (*block)[3]=block_positions(pack,row);
-        const int16_t (*coords)[3]=row->coords+BASE*row->vertex_count;
+        const int16_t (*coords)[3]=row->coords+row->select[BASE]*row->vertex_count;
         for(uint32_t k=0;k<row->vertex_count;++k) {
             const uint16_t v=row->vertices[k];
             if(v>=pack->projected[row->block].own_count || block[v][0]!=coords[k][0] ||
@@ -47,6 +47,8 @@ int t3_fighter_hands_load(unsigned actor,sat_skin_asset_t* skin) {
     g_on[actor&1u]=1u;
     return 1;
 }
+
+int t3_fighter_hands_active(unsigned actor) {return g_on[actor&1u];}
 
 int t3_fighter_hands_apply(unsigned actor,sat_skin_asset_t* skin,const uint8_t variant[2]) {
     if(!g_on[actor&1u])return 0;
@@ -59,12 +61,12 @@ int t3_fighter_hands_apply(unsigned actor,sat_skin_asset_t* skin,const uint8_t v
         if(v>=T3_HAND_VARIANTS || !((row->present>>v)&1u) || g_shown[actor&1u][r]==v)continue;
         g_shown[actor&1u][r]=(uint8_t)v;
         int16_t (*block)[3]=block_positions(pack,row);
-        const int16_t (*coords)[3]=row->coords+v*row->vertex_count;
+        const int16_t (*coords)[3]=row->coords+row->select[v]*row->vertex_count;
         for(uint32_t k=0;k<row->vertex_count;++k) {
             int16_t* p=block[row->vertices[k]];
             p[0]=coords[k][0];p[1]=coords[k][1];p[2]=coords[k][2];
         }
-        const int16_t (*positions)[3]=row->positions+v*row->record_count;
+        const int16_t (*positions)[3]=row->positions+row->select[v]*row->record_count;
         for(uint32_t k=0;k<row->record_count;++k) {
             int16_t* p=record_position(skin,row->records[k]);
             if(p){p[0]=positions[k][0];p[1]=positions[k][1];p[2]=positions[k][2];} /* load checked every one */

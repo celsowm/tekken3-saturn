@@ -196,13 +196,17 @@ def lighting_data(lighting):
             count)
 
 
-def hand_variant_rows(variants, mesh, put):
+ROWS_ONLY = None
+
+
+def hand_variant_rows(variants, mesh, put, rows_only=None, bulk=None):
     """The hand-variant rows (kmd_to_ska.hand_variants) as t3_hand_variant_row_t records, their
     arrays placed with `put`: channel, projected block, the moved vertices and changed skin
     records (record << 2 | influence), then per variant 0-9 and the base the vertices' KMD
     positions and the records' skin positions (zero for a variant that keeps the block)."""
     blocks = {(b['part'], b['row']): i for i, b in enumerate(mesh)}
     rows = b''
+    variants = [v for v in variants if rows_only is None or v['row'] in rows_only]
     for v in variants:
         present = sum(1 << i for i, c in enumerate(v['coords'][:HAND_VARIANTS]) if c is not None)
         zero_v, zero_r = [(0, 0, 0)] * len(v['vertices']), [(0, 0, 0)] * len(v['records'])
@@ -210,11 +214,19 @@ def hand_variant_rows(variants, mesh, put):
         positions = [p if p is not None else zero_r for p in v['positions']]
         if any(r >= 1 << 14 or k > 2 for r, k in v['records']):
             raise ValueError('hand variant record out of range')
+        # Equal variants share one stored block: `select` maps variant (and the base) to its block.
+        distinct, select = [], []
+        for c, p in zip(coords, positions):
+            key = (tuple(map(tuple, c)), tuple(map(tuple, p)))
+            if key not in distinct:
+                distinct.append(key)
+            select.append(distinct.index(key))
         at = [put(struct.pack(f">{len(v['vertices'])}H", *v['vertices']), 2),
               put(struct.pack(f">{len(v['records'])}H", *(r << 2 | k for r, k in v['records'])), 2),
-              put(b''.join(struct.pack('>3h', *p) for c in coords for p in c), 2),
-              put(b''.join(struct.pack('>3h', *p) for c in positions for p in c), 2)]
-        rows += struct.pack('>BBHHH4I', v['channel'], blocks[v['part'], v['row']], len(v['vertices']),
+              (bulk or put)(b''.join(struct.pack('>3h', *q) for c, _ in distinct for q in c), 2),
+              (bulk or put)(b''.join(struct.pack('>3h', *q) for _, p in distinct for q in p), 2),
+              put(bytes(select), 1)]
+        rows += struct.pack('>BBHHH5I', v['channel'], blocks[v['part'], v['row']], len(v['vertices']),
                             len(v['records']), present, *at)
     return rows, len(variants)
 
@@ -433,6 +445,18 @@ def build(fighter, raw, exe, system_vram, libsaturn, scratch, texture_cap=0, han
         hot.extend(data)
         return at
 
+    # The variants' bulk (the coordinates and skin positions of each distinct pose) is read only when a
+    # pose changes: it rides at the end of the camera section, which lives in the arena, not in the
+    # actor's High WRAM store. The rows keep its offset from the section's start.
+    camera_tail = bytearray(encoded)
+
+    def bulk(data, boundary):
+        while len(camera_tail) % boundary:
+            camera_tail.append(0)
+        at = len(camera_tail)
+        camera_tail.extend(data)
+        return at
+
     projected_rows = projected_table(mesh, put)
     place('projected', projected_rows)
     place('projected_faces', b''.join(struct.pack('>4H', *f) for f in faces), 2)
@@ -442,7 +466,7 @@ def build(fighter, raw, exe, system_vram, libsaturn, scratch, texture_cap=0, han
     normal_count = 0
     for name in ('light_parts', 'light_stream', 'light_shaded', 'light_tones', 'light_state'):
         fields[name] = 0
-    hand_rows, hand_row_count = hand_variant_rows(report['hand_variants'], mesh, put) if hand_variants else (b'', 0)
+    hand_rows, hand_row_count = hand_variant_rows(report['hand_variants'], mesh, put, ROWS_ONLY, bulk) if hand_variants else (b'', 0)
     if hand_rows:
         place('hand_variants', hand_rows)
     else:
@@ -465,7 +489,7 @@ def build(fighter, raw, exe, system_vram, libsaturn, scratch, texture_cap=0, han
         place('light_state', bytes(normal_count), 2)
         align(hot, 4)
 
-    sections = dict(hot=bytes(hot), archive=archive, bank=bank, camera=encoded,
+    sections = dict(hot=bytes(hot), archive=archive, bank=bank, camera=bytes(camera_tail),
                     flipbook=flipbook_file(arc)[0], voices=table, pcm=pcm,
                     names=b'' if enemy else names(arc, fighter.name_width, system_vram))
     image = bytearray(HEADER_BYTES)
@@ -495,7 +519,7 @@ def build(fighter, raw, exe, system_vram, libsaturn, scratch, texture_cap=0, han
         faces=report['faces'], textures=report['textures'],
         palettes=palettes, scale=model.scale_percent, hot_bytes=len(hot), unlit_bytes=unlit_bytes,
         light_normals=normal_count, archive_bytes=len(archive),
-        compact_bytes=compact_bytes(archive), camera_bytes=len(encoded), choices=choice_count,
+        compact_bytes=compact_bytes(archive), camera_bytes=len(camera_tail), choices=choice_count,
         streams=stream_count, voices=voice_count, pcm_bytes=len(pcm),
         max_samples=max((struct.unpack_from('>I', table, i + 8)[0] for i in range(0, len(table), VOICE_ROW_BYTES)), default=0))
 
@@ -566,6 +590,7 @@ def main():
                         help='0: 8x8 INDEX8 face patches; N: native-density LUT4 patches of at most N texels a side')
     parser.add_argument('--hand-variants', action='store_true',
                         help='store the hand and jaw vertex variants (T3_FIGHTER_HAND_VARIANTS)')
+    parser.add_argument('--hand-rows', help='with --hand-variants, only these KMD rows (19,20: the jaw and eyelids)')
     parser.add_argument('--attachment-dynamics', action='store_true',
                         help='store the costume attachments\' spring dynamics (T3_ATTACHMENT_DYNAMICS)')
     parser.add_argument('--no-lighting', action='store_true',
@@ -573,6 +598,8 @@ def main():
     parser.add_argument('--force-enemies', action='store_true',
                         help="build only Tekken Force's four enemy packs (F21-F24.BIN, force.json); no roster header")
     args = parser.parse_args()
+    global ROWS_ONLY
+    ROWS_ONLY = {int(r) for r in args.hand_rows.split(',')} if args.hand_rows else None
     exe = args.exe.read_bytes()
     system_vram = system_textures.build_vram(system_textures.members(exe, 'usa'))
     args.out.mkdir(parents=True, exist_ok=True)

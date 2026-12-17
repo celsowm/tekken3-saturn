@@ -658,6 +658,9 @@ __attribute__((optimize("Os"))) sat_result_t t3_characters_init(t3_character_loa
 #endif
 #if defined(T3_FIGHTER_HAND_VARIANTS)
         (void)t3_fighter_hands_load(i,(sat_skin_asset_t*)(uintptr_t)&a->asset->skin);
+#if defined(T3_FIGHTER_JAW_ONLY)
+        if(i==1u)t3_characters_set_master_skin_percent(T3_MASTER_SKIN_PERCENT);
+#endif
 #endif
 #if defined(T3_ORIGINAL_FIGHTER_PROJECTION)
         a->original_mesh=a->mesh;
@@ -2164,13 +2167,17 @@ void t3_characters_prepare_worker(void) {
 #if !defined(T3_MASTER_SKIN_PERCENT)
 #define T3_MASTER_SKIN_PERCENT 0u
 #endif
-#if defined(T3_FIGHTER_HAND_VARIANTS) && T3_MASTER_SKIN_PERCENT
+#if defined(T3_FIGHTER_HAND_VARIANTS) && !defined(T3_FIGHTER_JAW_ONLY) && T3_MASTER_SKIN_PERCENT
 #error "hand variants rewrite actor 1's skin on the Slave alone: no Master share"
 #endif
 static uint32_t g_master_skin_percent=T3_MASTER_SKIN_PERCENT;
 void t3_characters_set_master_skin_percent(unsigned percent) {
     /* No share at all keeps the build's choice (hand variants need none). */
     if(T3_MASTER_SKIN_PERCENT)g_master_skin_percent=percent>100u?100u:percent;
+#if defined(T3_FIGHTER_JAW_ONLY)
+    /* The jaw variants rewrite actor 1's skin on the Slave alone: no Master share in that fight. */
+    if(t3_fighter_hands_active(1u))g_master_skin_percent=0u;
+#endif
 }
 #if defined(T3_FIGHTER_LIGHTING)
 int t3_characters_relight(int small) {

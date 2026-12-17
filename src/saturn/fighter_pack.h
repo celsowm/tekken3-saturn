@@ -66,8 +66,9 @@ typedef struct {
     uint16_t vertex_count,record_count,present;
     const uint16_t* vertices;
     const uint16_t* records;
-    const int16_t (*coords)[3];    /* [T3_HAND_VARIANTS + 1][vertex_count] */
-    const int16_t (*positions)[3]; /* [T3_HAND_VARIANTS + 1][record_count] */
+    const int16_t (*coords)[3];    /* [distinct blocks][vertex_count] */
+    const int16_t (*positions)[3]; /* [distinct blocks][record_count] */
+    const uint8_t* select;         /* [T3_HAND_VARIANTS + 1]: variant (the base last) to its distinct block */
 } t3_hand_variant_row_t;
 
 typedef struct {

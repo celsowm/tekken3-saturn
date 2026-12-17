@@ -175,6 +175,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         src/saturn/stage_cdda.c src/saturn/roster_names.c src/saturn/practice_hud.c
         src/saturn/practice_font.c src/saturn/practice_icons.c src/saturn/sfx.c
         src/saturn/original_hud.c src/saturn/stage_vdp2.c src/saturn/vs_screen.c src/saturn/flipbook_burst.c src/saturn/combat_events.c
+        src/saturn/fighter_hands.c src/game/psx_hands.c
         PROPERTIES COMPILE_OPTIONS "-Os")
     # The CPU AI's bus glue: its hot reads are memoized, so size wins.
     # The AI itself costs about 280 of a tick's 2,000 FRC/128 in Mednafen; -Os
@@ -186,7 +187,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
     # The linker already collects unused sections. Keep optional original-flow
     # entry points independently collectible while the frontend uses mode 1.
     target_compile_options(tekken3_fight PRIVATE -m2 -mb -ffreestanding -ffunction-sections -fdata-sections)
-    find_package(LibSaturn 0.1 CONFIG REQUIRED)
+    find_package(LibSaturn 0.2 CONFIG REQUIRED)
     target_include_directories(tekken3_fight PRIVATE
         "$<TARGET_PROPERTY:LibSaturn::Saturn,INTERFACE_INCLUDE_DIRECTORIES>")
 
@@ -232,7 +233,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         # Off: the A/B costs 0.09 img/s. The packs store the variants and the channels compile only with it.
         option(T3_FIGHTER_HAND_VARIANTS "Show the original hand and jaw poses" OFF)
         set(_t3_pack_hands "")
-        if(T3_FIGHTER_HAND_VARIANTS)
+        # Only Gon's and Kuma's heads (rows 19 and 20: the mouth and the eyelids), simulated for those
+        # two characters alone and with the Master's skin share off only while one is actor 1.
+        option(T3_FIGHTER_JAW_VARIANTS "Show the original jaw and eyelid poses of Gon, Kuma and Panda" ON)
+        if(T3_FIGHTER_JAW_VARIANTS AND NOT T3_FIGHTER_HAND_VARIANTS)
+            set(_t3_pack_hands "--hand-variants --hand-rows 19,20")
+        elseif(T3_FIGHTER_HAND_VARIANTS)
             set(_t3_pack_hands "--hand-variants")
         endif()
         # The original's per-normal light as VDP1 Gouraud (docs/FIGHTER_FIDELITY.md): on, with
@@ -248,7 +254,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         if(NOT T3_FIGHTER_LIGHTING)
             string(APPEND _t3_pack_hands " --no-lighting")
         endif()
-        if(NOT T3_FIGHTER_LIGHTING OR T3_ATTACHMENT_DYNAMICS)
+        if(NOT T3_FIGHTER_LIGHTING OR T3_ATTACHMENT_DYNAMICS OR T3_FIGHTER_JAW_VARIANTS)
             string(STRIP "${_t3_pack_hands}" _t3_pack_hands)
             separate_arguments(_t3_pack_hands)
         endif()
@@ -1902,10 +1908,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
             "${_t3_pack_gen}/t3_roster.h")
         target_include_directories(tekken3_saturn PRIVATE "${_t3_pack_gen}")
         target_compile_definitions(tekken3_saturn PRIVATE T3_FIGHTER_PACKS=1 T3_SECOND_CHARACTER=1)
-        if(T3_FIGHTER_HAND_VARIANTS)
+        if(T3_FIGHTER_HAND_VARIANTS OR T3_FIGHTER_JAW_VARIANTS)
             target_sources(tekken3_saturn PRIVATE src/saturn/fighter_hands.c)
             target_compile_definitions(tekken3_saturn PRIVATE T3_FIGHTER_HAND_VARIANTS=1)
             target_compile_definitions(tekken3_fight PUBLIC T3_PSX_HAND_CHANNELS=1)
+            if(NOT T3_FIGHTER_HAND_VARIANTS)
+                target_compile_definitions(tekken3_saturn PRIVATE T3_FIGHTER_JAW_ONLY=1)
+                target_compile_definitions(tekken3_fight PUBLIC T3_PSX_JAW_ONLY=1)
+            endif()
         endif()
         # The original TK3psSDW shadow meshes in place of the two-quad shadow (docs/FIGHTER_FIDELITY.md).
         option(T3_FIGHTER_MESH_SHADOWS "Draw the original fighter shadow meshes" OFF)

@@ -263,10 +263,25 @@ Not done, because each one needs work the port doesn't have yet
   variants of about 70 vertices each (the pack holds 10 for the hands) plus the frame-list
   simulation. It would need the variant data outside High WRAM and the Master's skin share
   switched off for True Ogre's fight only. Not built.
-- **Gon's blink-driven mouth and palette copy:** the copy swaps a 16-entry
-  CLUT. It needs the LUT4 textures (Phase 1, off) and the hand channels
-  (off). The default build's baked textures would need a second texture
-  set.
+- **Gon's mouth and eyelids (jaw variants): done (2026-12-16), default on
+  (`T3_FIGHTER_JAW_VARIANTS`).** Only the head rows 19 and 20 of Gon (and row 20 of Kuma and Panda)
+  carry variants: the hand channels are simulated for characters 11 and 17 alone
+  (`T3_PSX_JAW_ONLY`, `HANDS_OF` in `psx_match.c`), so no other fight pays anything. Three changes
+  made it fit where the full hand variants overflow High WRAM by 14 KB:
+  - equal variants share one stored block (`select`: Gon's rows have 6 distinct blocks, not 11);
+  - the bulk (coordinates and skin positions) rides at the end of the pack's camera section, which is
+    in the arena, not in the actor's High WRAM store (`build_fighter_packs.py --hand-rows 19,20`);
+  - the Master's skin share is set to 0 while Gon is actor 1 (`t3_fighter_hands_active`), because the
+    variants rewrite actor 1's skin on the Slave alone.
+  The feature's code (about 1.9 KB) is paid for by LibSaturn: `mesh_api.cpp` and `vdp2.cpp` are
+  built `-Os` (load-time and once-per-field code); the fight program ends 1,244 bytes below the
+  stack reserve, more than before. `psx_hands.c` and `fighter_hands.c` are `-Os` too.
+  Mednafen, 170 s, Gon vs King, control (jaw off) against jaw on: Gon as P1 34.70 / 43.57
+  against 34.84 / 43.87 (the two fight segments); Gon as P2 (Master share off) 38.49 / 34.10
+  against 38.53 / 34.20. No measurable cost. Ymir: the head closes while Gon is hit, no tearing.
+  **Not done:** the eyelids' black lines (a 16-entry CLUT copy, variants 4 and 5) and the eyes' look
+  direction (texture strip shifts, `GonEyesFollow`): both rewrite texture memory and need the LUT4
+  texture set per pose. The eyelid variants (4 and 5) show as geometry only, without their lines.
 
 All of them build on options that already measured as a loss, so they can
 only add cost.
