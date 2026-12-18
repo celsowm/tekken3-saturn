@@ -2322,7 +2322,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         endif()
 
         add_executable(tekken3_menu src/saturn/menu_main.c src/saturn/disc.c src/saturn/roster_names.c
-            src/saturn/team_met_save.c src/game/team_fill.c src/game/team_battle.c src/game/select_grid.c src/game/arcade_ladder.c src/game/unlocks.c src/saturn/unlock_save.c src/saturn/options_save.c src/saturn/keys_save.c src/game/game_options.c src/game/key_config.c src/game/run_records.c src/game/name_entry.c src/saturn/run_save.c "${_t3_menu_gen}/menu_layout.h")
+            src/saturn/team_met_save.c src/game/team_fill.c src/game/team_battle.c src/game/select_grid.c src/game/arcade_ladder.c src/game/unlocks.c src/saturn/unlock_save.c src/saturn/options_save.c src/saturn/keys_save.c src/saturn/backup_copy.c src/game/game_options.c src/game/key_config.c src/game/run_records.c src/game/name_entry.c src/saturn/run_save.c "${_t3_menu_gen}/menu_layout.h")
         if(_t3_ranking_art)
             target_compile_definitions(tekken3_menu PRIVATE T3_RANKING_ART=1)
         endif()

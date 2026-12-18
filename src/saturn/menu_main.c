@@ -21,6 +21,7 @@
 #include "game_options.h"
 #include "key_config.h"
 #include "keys_save.h"
+#include "backup_copy.h"
 #include "boot_arg.h"
 #if defined(T3_BALL_PROGRAM)
 #include "ball_flow.h"
@@ -735,6 +736,7 @@ static int adx_test_requested(const pads_t* pads) {
 #endif
 
 /* Returns the chosen mode; the profiler flag may change in OPTION. */
+static void ranking_flow(void);
 static unsigned title_flow(void) {
     pads_t pads;
     T3TRACE("TITLE LOAD BG", 0);
@@ -790,7 +792,8 @@ title:
 menu:;
     {
         /* The ring of modes around the selected row, 26 dots apart (the original's 28 of 480). */
-        unsigned selected=0,idle=0,option=0,option_row=0,leaving=0,game_row=0,key_row=0,key_player=0;
+        unsigned selected=0,idle=0,option=0,option_row=0,leaving=0,game_row=0,key_row=0,key_player=0,backup_row=0;
+        const char* backup_message=0;
         uint8_t game_before[T3_GAME_OPTIONS_BYTES],keys_before[T3_KEY_BYTES];
         backdrop_show(1);
         fade(0);
@@ -893,6 +896,36 @@ menu:;
                 frame_end();
                 continue;
             }
+            if(option==6) {
+                /* BACKUP MEMORY: the Saturn's equivalent of the memory card page. SAVE copies every Tekken 3 record of the
+                 * internal backup to the backup cartridge, LOAD copies them back and takes them up at once. */
+                const unsigned press=pads.pad[0].pressed;
+                option_pic("BACKUP MEMORY",MENU_BG_W/2,66);
+                for(unsigned r=0;r<2u;++r) {
+                    const int y=170+(int)r*40;
+                    if(r==backup_row)rect(48,y-12,SCREEN_W-96,24,((g_now/16u)&1u)?CODE_BAR:CODE_BAR_EDGE);
+                    option_pic(r?"LOAD FROM CARTRIDGE":"SAVE TO CARTRIDGE",MENU_BG_W/2,y);
+                }
+                if(backup_message)option_pic(backup_message,MENU_BG_W/2,290);
+                option_pic("A OK   B BACK",MENU_BG_W/2,430);
+                if(press&(SAT_PAD_UP|SAT_PAD_DOWN)) {backup_row^=1u;sfx(SFX_UPDOWN);}
+                if(press&(SAT_PAD_A|SAT_PAD_X|SAT_PAD_START)) {
+                    unsigned copied=0;
+                    const sat_result_t st=backup_row?t3_backup_copy(SAT_SAVE_BACKUP_CARTRIDGE,SAT_SAVE_INTERNAL,g_save_workspace,sizeof g_save_workspace,&copied):
+                                                     t3_backup_copy(SAT_SAVE_INTERNAL,SAT_SAVE_BACKUP_CARTRIDGE,g_save_workspace,sizeof g_save_workspace,&copied);
+                    backup_message=st==SAT_OK?(backup_row?"LOAD OK!":"SAVE OK!"):st==SAT_ERR_NOT_CONNECTED?"NO BACKUP CARTRIDGE!":
+                                   st==SAT_ERR_NOT_FOUND?"NO TEKKEN3 FILE!":backup_row?"LOAD ERROR!":"SAVE ERROR!";
+                    if(st==SAT_OK && backup_row) {   /* the loaded records are the ones in use now */
+                        (void)t3_options_save_load(&g_options,g_save_workspace,sizeof g_save_workspace);
+                        (void)t3_keys_save_load(&g_keys_cfg,g_save_workspace,sizeof g_save_workspace);
+                        (void)t3_unlock_save_load(&g_unlocks,g_save_workspace,sizeof g_save_workspace);
+                    }
+                    sfx(st==SAT_OK?SFX_CONFIRM:SFX_UPDOWN);
+                }
+                if(press&SAT_PAD_B) {backdrop_show(1);option=1;idle=0;backup_message=0;}
+                frame_end();
+                continue;
+            }
             if(option) {
                 /* OPTION MODE: the pages the original's options screen has. */
                 static const char* const pages[OPTION_PAGES]={"GAME OPTION","RECORDS","BACKUP MEMORY","KEY CONFIGURATION","DISPLAY ADJUST"};
@@ -914,6 +947,16 @@ menu:;
                         game_row=0;
                         t3_game_options_pack(&g_options,game_before);
                         backdrop_show(0);   /* the back colour is the page; a full-screen rectangle took VDP1 time */
+                    } else if(option_row==1) {
+                        /* RECORDS: the ranking's three pages, then the list again */
+                        ranking_flow();
+                        text_palettes(0);
+                        backdrop_show(1);
+                        fade(0);
+                    } else if(option_row==2) {
+                        option=6;
+                        backup_row=0;backup_message=0;
+                        backdrop_show(0);
                     } else if(option_row==3) {
                         option=5;
                         key_row=0;key_player=0;

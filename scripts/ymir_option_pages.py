@@ -18,6 +18,8 @@ def main():
     p.add_argument('--out', type=Path, required=True)
     p.add_argument('--row', type=int, default=3)
     p.add_argument('--right', type=int, default=0)
+    p.add_argument('--act', type=int, default=0, help='START presses on the page')
+    p.add_argument('--wait', type=int, default=60, help='fields between the last press and the page shot')
     args = p.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     lines = ['0 NONE']
@@ -31,7 +33,8 @@ def main():
     tap('START', 120)
     page_at = at
     for _ in range(args.right): tap('RIGHT')
-    end = at + 60
+    for _ in range(args.act): tap('START', 200)
+    end = at + args.wait
     pad = args.out / 'o.pad'
     pad.write_text('\n'.join(lines) + '\n')
     shots = {'list': list_at - 20, 'page': end - 10}

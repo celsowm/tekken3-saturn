@@ -278,7 +278,9 @@ OPTION_STRINGS = (
     # KEY CONFIGURATION: the Saturn pad's eight buttons and the original's thirteen actions
     'RECORDS', 'BACKUP MEMORY', 'KEY CONFIGURATION', 'DISPLAY ADJUST', 'PLAYER 1', 'PLAYER 2', 'BUTTON', 'DEFAULT', 'EXIT',
     'A', 'B', 'C', 'X', 'Y', 'Z', 'L', 'R', 'LP', 'RP', 'LK', 'RK', 'LP+RP', 'LK+RK', 'LP+LK', 'RP+RK', 'LP+RK', 'LK+RP',
-    'STEP UP', 'STEP DOWN', 'NO USE', 'LEFT RIGHT CHANGE   Z PLAYER   B BACK')
+    'STEP UP', 'STEP DOWN', 'NO USE', 'LEFT RIGHT CHANGE   Z PLAYER   B BACK',
+    'SAVE TO CARTRIDGE', 'LOAD FROM CARTRIDGE', 'SAVE OK!', 'LOAD OK!', 'SAVE ERROR!', 'LOAD ERROR!', 'NO BACKUP CARTRIDGE!',
+    'NO TEKKEN3 FILE!', 'A OK   B BACK')
 OPTION_CHARS = tuple(sorted({c for s in OPTION_STRINGS for c in s if c != ' '}))
 # CLUT rows of the system fonts (rows 480+, x 256..): picked against the PS1 capture.
 GOLD, RED, CYAN, WHITE, YELLOW = 5, 2, 3, 6, 39
