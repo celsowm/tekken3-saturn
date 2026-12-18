@@ -3,6 +3,18 @@
 Real Saturns show speed and music faults that emulators do not; see
 [REAL_HARDWARE.md](REAL_HARDWARE.md).
 
+## RC2: two-player Tekken Ball, Theater, KEY CONFIGURATION, RECORDS, BACKUP MEMORY
+
+Release candidate for the SAROO, not posted. Changes since RC1: Tekken Ball for two players (P2 joins at the select, port 2 plays
+the fight; `BALL.BIN` now gets the fight library's PUBLIC definitions, because the hand and jaw channels changed
+`t3_psx_match_config_t` and the Ball program and library disagreed, which made every Ball fight panic); THEATER MODE (opening and
+endings, unlocked by the ten original clears); KEY CONFIGURATION (`key_config.{h,c}`, saved as `T3KEYS`); RECORDS and BACKUP MEMORY
+on OPTION MODE (`backup_copy.c`; the copy with a cartridge is untested); the Ball court's centre band is a scene face sorted with
+the fighters. Not in: DISPLAY ADJUST, WINNING AVERAGE, AUTO SAVE, full costume choice.
+
+Checks: host `ctest` 138/138; the shipping disc links all programs (Ball `__bss_end` and the fight's below 0x060fce00). Frame rate was
+not re-measured after the Ball court change (8 more scene faces); the fight program's code did not change. Not run on a SAROO yet.
+
 ## RC1: pause menu, GAME OPTION, the original font on the option pages
 
 Release candidate for the SAROO, not posted. Changes since V0.6.1: the fight's pause menu (START: CANCEL, COMMAND, RESET;

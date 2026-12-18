@@ -18,12 +18,19 @@ BIOS, or use a Saturn disc loader. Keep tekken3.bin next to tekken3.cue. A BIOS 
 emulator are not included.
 
 WHAT IS NEW IN {version}
+- TEKKEN BALL FOR TWO PLAYERS: connect a second controller, press START on it at the character select, and each of you
+  picks a fighter; the first to finish picks the ball. Both controllers keep their sides in the fight.
+- THEATER MODE: the opening and the arcade endings, unlocked by clearing the arcade with the ten original fighters.
+- KEY CONFIGURATION (OPTION MODE): thirteen actions on the Saturn pad's buttons, for each player, kept in the internal memory.
+- RECORDS (OPTION MODE) opens the ranking pages; BACKUP MEMORY copies the game's records between the internal memory and a
+  memory cartridge.
+- TEKKEN BALL: the court's centre band and side lines are drawn behind the fighters, also in close-ups.
 - PAUSE MENU: START during a round opens CANCEL, COMMAND (the move list) and RESET (back to the title).
 - GAME OPTION (from OPTION MODE): DIFFICULTY LEVEL, FIGHT COUNT (1 to 5 rounds to win), ROUND TIME (20 to 60
   seconds, or INFINITY), CHARACTER CHANGE AT CONTINUE, GUARD DAMAGE, SELECT CURSOR HOLD, BGM SELECT (SILENT
   turns the music off). The settings are kept in the Saturn's internal memory.
-- Not in this release yet: QUICK SELECT, BGM ARCADE, SPEAKER OUT MONO, KEY CONFIGURATION, and the RECORDS,
-  MEMORY CARD and DISPLAY ADJUST pages.
+- Not in this release yet: DISPLAY ADJUST, WINNING AVERAGE, AUTO SAVE, QUICK SELECT, BGM ARCADE, SPEAKER OUT MONO,
+  and the full costume choice.
 - ARCADE MODE COMPLETE: the Ogre scene before True Ogre (with its music), the ending
   captions, the ranking screen after the ending (name entry, page headers, the turning
   stage), and the unlock progression: clear the arcade to open the hidden fighters, Gon
