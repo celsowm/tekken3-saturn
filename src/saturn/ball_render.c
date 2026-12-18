@@ -86,6 +86,20 @@ sat_result_t t3_ball_render(sat_scene_t* scene,const t3_ball_view_t* view,const 
             }
         }
     }
+    {
+        /* the centre band (FUN_800B3DA4): 8 quads from z = -8000 by 0x600, x +-100, whose brightness rises from 0 to 192 at the middle and
+         * falls back. VDP1's half transparency does not blend with the VDP2 floor, so each quad is opaque, mixed from the sand's colour
+         * towards white by its level. It is a scene face like the side lines, so a fighter standing on it hides it (drawn over the
+         * fighters in the HUD pass it covered their feet when the camera came close). */
+        for(unsigned j=0;j<BAND_QUADS;++j) {
+            const int32_t za=-8000+(int32_t)j*0x600,zb=za+0x600;
+            const unsigned level=(unsigned)(192-(j<4u?3u-j:j-4u)*48u-24u);   /* the mean of the two ends' 0..192 ramp */
+            const unsigned r=(214u*(255u-level)+255u*level)/255u,g=(204u*(255u-level)+255u*level)/255u,bl=(168u*(255u-level)+255u*level)/255u;
+            const int32_t p[4][3]={{(-100-center_x)*UNIT,1,-(za-center_z)*UNIT},{(100-center_x)*UNIT,1,-(za-center_z)*UNIT},
+                                   {(100-center_x)*UNIT,1,-(zb-center_z)*UNIT},{(-100-center_x)*UNIT,1,-(zb-center_z)*UNIT}};
+            if((st=submit(scene,p,rgb(r,g,bl),0,SAT_INDEXED_SOLID_OPAQUE))!=SAT_OK)return st;
+        }
+    }
     angle[0]=b->spin[0];angle[1]=b->spin[1];angle[2]=b->spin[2];
     t3_ball_pose(trig,angle,b->squash_axis,b->squash,rot);   /* a hit squashes it along the axis */
     for(i=0;i<VERTICES;++i) {
