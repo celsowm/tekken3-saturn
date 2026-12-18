@@ -284,9 +284,23 @@ Not done, because each one needs work the port doesn't have yet
   Mednafen, 170 s, Gon vs King, control (jaw off) against jaw on: Gon as P1 34.70 / 43.57
   against 34.84 / 43.87 (the two fight segments); Gon as P2 (Master share off) 38.49 / 34.10
   against 38.53 / 34.20. No measurable cost. Ymir: the head closes while Gon is hit, no tearing.
-  **Not done:** the eyelids' black lines (a 16-entry CLUT copy, variants 4 and 5) and the eyes' look
-  direction (texture strip shifts, `GonEyesFollow`): both rewrite texture memory and need the LUT4
-  texture set per pose. The eyelid variants (4 and 5) show as geometry only, without their lines.
+  **Not done (measured 2026-12-18):** the eyelids' black lines and the eyes' look direction.
+  - *Black lines (palette copy, bug 65):* the 34 faces of rows 19 (28) and 20 (6) are exactly the
+    faces with CLUT 3 (the eyes' region; no other row uses it). The original copies the all-black
+    palette over it for variants 4/5, but the hand channel's call, made last in the frame, copies
+    the skin palette back; the lines show only while the hand also has variant 4 or 5 (game-bugs
+    entry 65: "a few pixels"). Gon's attack shape is 0 and his hit shape 1, so only move events
+    with shape 2/3 on both channels reach it. Not ported: it needs a per-face LUT swap whose
+    compiled VDP1 command prefixes hold the colour handle, for a few pixels in rare frames.
+  - *Look direction (bug 64):* each eye's 34-row window moves over its strip: 35 states per eye,
+    pupil and lid faces re-baked. The faces that sample the strips are the same 34; every state
+    except the neutral ones (9 and -8) changes 17 of them, 1,112 bytes (eye 0) or 1,336 bytes
+    (eye 1) of LUT4 texels, and the 16-entry tables of up to 10 faces change too (the transparent
+    entry moves). 41,616 unique texel bytes for all states, plus the tables, plus
+    `GonEyesFollow` (head joint frame, `Atan2`), the two caches and a VDP1 VRAM write per change
+    that waits for the VDP1 (`sat_vdp1_vram_write`). Against 604 spare bytes of code, a 15 KB
+    larger arena and a frame-rate rule, it is not built.
+  The eyelid variants (4 and 5) show as geometry only.
 
 All of them build on options that already measured as a loss, so they can
 only add cost.
