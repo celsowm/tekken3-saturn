@@ -27,6 +27,8 @@ enum {
     LADDER_RETRY=16,       /* CONTINUE? was answered: the select screen runs again, keeping the fight index and the seed */
     PHASE_TITLE='T', PHASE_MENU='M', PHASE_SELECT='S', PHASE_FIGHT='F', PHASE_DEMO='D', PHASE_RESULT='R',
     PHASE_ENDING='E', PHASE_TEAM_VS='V',
+    PHASE_THEATER='H',     /* THEATER: the menu hands one movie to the intro program (ARG_PICK0: ENDnn, or THEATER_OPENING; ARG_PICK1: the list cursor), which hands the argument back */
+    THEATER_OPENING=60,
     PHASE_OGRE='O'         /* the fight program's Ogre scene, then the reload against True Ogre */
 };
 #endif

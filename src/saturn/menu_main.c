@@ -512,16 +512,42 @@ static void rect(int x,int y,int w,int h,unsigned code) {
     (void)sat_draw_rect_screen((int16_t)left,(int16_t)y,(uint16_t)(right-left),(uint16_t)h,(uint16_t)code);
 }
 
+/* ---- THEATER (modes.md#theater): the Tekken 3 movies; the other discs' lists and the sound player are not here ---- */
+
+/* One entry per movie: the character whose clear opens it. Kuma's entry turns into Panda's movie after the second clear
+ * (the original's rule 1), Yoshimitsu's and Ogre's entries open for Doctor B.'s and True Ogre's clears too. */
+enum { THEATER_ENTRIES=21, THEATER_ROWS=11, THEATER_FIRST_Y=92, THEATER_PITCH=26, THEATER_NONE=0xFF };
+static uint8_t g_theater_cursor=THEATER_NONE;   /* set when the intro program hands the page back */
+static const char* const g_theater_names[19]={"PAUL","LAW","LEI","KING","YOSHIMITSU","NINA","HWOARANG","XIAOYU","EDDY","JIN",
+    "JULIA","KUMA","BRYAN","HEIHACHI","OGRE","MOKUJIN","GUN JACK","GON","ANNA"};
+/* entry 0 = the opening, 1-19 = characters 0-18, 20 = Tiger. Returns the movie, -1 when locked; *name is the label. */
+static int theater_entry(unsigned entry,const char** name) {
+    const uint32_t cleared=g_unlocks.cleared,second=g_unlocks.cleared2;
+    if(entry==0) {*name="OPENING";return THEATER_OPENING;}
+    if(entry==THEATER_ENTRIES-1u) {*name="TIGER";return (second>>8&1u)?T3_ENDING_TIGER:-1;}
+    const unsigned c=entry-1u;
+    *name=g_theater_names[c];
+    if(c==4u) {if(!(cleared&(1u<<4|1u<<19)))return -1;if(!(cleared>>4&1u))*name="DOCTOR B.";return 4;}
+    if(c==14u) {if(!(cleared&(1u<<14|1u<<20)))return -1;if(!(cleared>>14&1u))*name="TRUE OGRE";return 14;}
+    if(c==11u) {
+        if(second>>11&1u) {*name="PANDA";return T3_ENDING_PANDA;}
+        return (cleared>>11&1u)?11:-1;
+    }
+    return (cleared>>c&1u)?(int)c:-1;
+}
+static int theater_open(void) {return (g_unlocks.cleared&0x3FFu)==0x3FFu;}
+
 /* ---- title ---- */
 
-typedef enum {MODE_ARCADE,MODE_VS,MODE_TEAM,MODE_TIME,MODE_SURVIVAL,MODE_BALL,MODE_FORCE,MODE_PRACTICE,MODE_OPTION}
+typedef enum {MODE_ARCADE,MODE_VS,MODE_TEAM,MODE_TIME,MODE_SURVIVAL,MODE_BALL,MODE_FORCE,MODE_PRACTICE,MODE_THEATER,MODE_OPTION}
     mode_t3;
-enum { MODES=9 };
+enum { MODES=10 };
 static uint8_t g_ball_option;   /* TEKKEN BALL's ball type: 0 beach ball (BEGINNER), 1 gum ball (EXPERT), 2 iron ball (GRAND MASTER) */
 #define START_BUTTONS (SAT_PAD_START|SAT_PAD_A|SAT_PAD_B|SAT_PAD_C|SAT_PAD_X|SAT_PAD_Y|SAT_PAD_Z)
 
+static int theater_open(void);   /* all ten original characters cleared (unlocks.c): THEATER is offered */
 static int mode_playable(unsigned mode,const pads_t* pads) {
-    return mode==MODE_ARCADE || mode==MODE_TEAM || mode==MODE_PRACTICE || mode==MODE_OPTION || mode==MODE_TIME ||
+    return (mode==MODE_THEATER && theater_open()) || mode==MODE_ARCADE || mode==MODE_TEAM || mode==MODE_PRACTICE || mode==MODE_OPTION || mode==MODE_TIME ||
            mode==MODE_SURVIVAL ||
 #if defined(T3_FORCE_PROGRAM)
            mode==MODE_FORCE ||
@@ -742,6 +768,7 @@ static unsigned title_flow(void) {
     T3TRACE("TITLE LOAD BG", 0);
     SAT_PANIC_IF_ERROR(load_backdrop("TITLEBG.BIN"));
     T3TRACE("TITLE BG OK", 0);
+    if(g_theater_cursor!=THEATER_NONE)goto menu;   /* back from a THEATER movie: no opening sequence */
 title:
     for(;;) {
         /* NAMCO PRESENTS: 32 frames in, at least 90 up, 32 out. */
@@ -792,11 +819,15 @@ title:
 menu:;
     {
         /* The ring of modes around the selected row, 26 dots apart (the original's 28 of 480). */
-        unsigned selected=0,idle=0,option=0,option_row=0,leaving=0,game_row=0,key_row=0,key_player=0,backup_row=0;
+        unsigned selected=0,idle=0,option=0,option_row=0,leaving=0,game_row=0,key_row=0,key_player=0,backup_row=0,theater_row=0;
         const char* backup_message=0;
         uint8_t game_before[T3_GAME_OPTIONS_BYTES],keys_before[T3_KEY_BYTES];
         backdrop_show(1);
         fade(0);
+        if(g_theater_cursor!=THEATER_NONE) {   /* back from a movie: the page, on the same entry */
+            selected=MODE_THEATER;option=7;theater_row=g_theater_cursor%THEATER_ENTRIES;g_theater_cursor=THEATER_NONE;
+            backdrop_show(0);
+        }
         for(;;) {
             frame_begin(&pads);
             idle+=2u;
@@ -896,6 +927,40 @@ menu:;
                 frame_end();
                 continue;
             }
+            if(option==7) {
+                /* THEATER: up and down choose a movie (locked ones show ???), A plays it, B goes back. */
+                const unsigned press=pads.pad[0].pressed;
+                option_pic("TEKKEN3 MOVIE THEATER",MENU_BG_W/2,48);
+                const unsigned top=theater_row<THEATER_ROWS/2u?0u:theater_row-THEATER_ROWS/2u>THEATER_ENTRIES-THEATER_ROWS?THEATER_ENTRIES-THEATER_ROWS:theater_row-THEATER_ROWS/2u;
+                for(unsigned r=0;r<THEATER_ROWS;++r) {
+                    const unsigned entry=top+r;
+                    const char* name;
+                    const int movie=theater_entry(entry,&name);
+                    const int y=THEATER_FIRST_Y+(int)r*THEATER_PITCH;
+                    if(entry==theater_row)rect(48,y-12,SCREEN_W-96,24,((g_now/16u)&1u)?CODE_BAR:CODE_BAR_EDGE);
+                    option_pic(movie<0?"???":name,MENU_BG_W/2,y);
+                }
+                option_pic("A PLAY   B BACK",MENU_BG_W/2,430);
+                if(press&SAT_PAD_UP) {theater_row=theater_row?theater_row-1u:THEATER_ENTRIES-1u;sfx(SFX_UPDOWN);}
+                if(press&SAT_PAD_DOWN) {theater_row=(theater_row+1u)%THEATER_ENTRIES;sfx(SFX_UPDOWN);}
+                if(press&(SAT_PAD_A|SAT_PAD_X|SAT_PAD_START)) {
+                    const char* name;
+                    const int movie=theater_entry(theater_row,&name);
+                    if(movie>=0) {
+                        sfx(SFX_CONFIRM);
+                        for(unsigned f=0,t0=g_now;f<FADE_FRAMES;f=g_now-t0) {
+                            fade(-(int)(f*255/FADE_FRAMES));
+                            frame_begin(&pads);
+                            frame_end();
+                        }
+                        g_arg[ARG_PHASE]=PHASE_THEATER;g_arg[ARG_PICK0]=(uint8_t)movie;g_arg[ARG_PICK1]=(uint8_t)theater_row;
+                        SAT_PANIC_IF_ERROR(sat_exec(g_volume,"INTRO.BIN",g_arg,sizeof g_arg));
+                    }
+                }
+                if(press&SAT_PAD_B) {backdrop_show(1);option=0;idle=0;}
+                frame_end();
+                continue;
+            }
             if(option==6) {
                 /* BACKUP MEMORY: the Saturn's equivalent of the memory card page. SAVE copies every Tekken 3 record of the
                  * internal backup to the backup cartridge, LOAD copies them back and takes them up at once. */
@@ -981,6 +1046,7 @@ menu:;
             if((pads.pad[0].pressed&START_BUTTONS) && mode_playable(selected,&pads)) {
                 sfx(SFX_CONFIRM);
                 if(selected==MODE_OPTION)option=1;
+                else if(selected==MODE_THEATER) {option=7;theater_row=0;backdrop_show(0);}
                 else leaving=2u;
             }
             frame_end();
@@ -2674,6 +2740,7 @@ int main(void) {
         g_arg[ARG_PICK0]&=ARG_PICK_ID;g_arg[ARG_PICK1]&=ARG_PICK_ID;
     }
     else g_arg[0]=0;                                  /* cold boot: the title first */
+    if(g_arg[0]==PHASE_THEATER) {g_theater_cursor=g_arg[ARG_PICK1];g_arg[0]=PHASE_MENU;}   /* back from a THEATER movie */
 #if defined(T3_VS_SCREEN)
     if(g_arg[0]==PHASE_TEAM_VS && (g_arg[ARG_FLAGS]&(ARG_TEAM|ARG_BALL))==ARG_TEAM) {
         if(arg_bytes!=BOOT_ARG_BYTES+sizeof g_team_handoff || !t3_team_battle_valid(&g_team_handoff,0))

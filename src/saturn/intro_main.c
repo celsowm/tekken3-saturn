@@ -117,6 +117,17 @@ int main(void) {
     uint8_t arg[SAT_EXEC_ARG_MAX];
     uint32_t arg_bytes = 0;
     if (sat_exec_arg(arg, sizeof arg, &arg_bytes) == SAT_OK && arg_bytes == BOOT_ARG_BYTES &&
+        arg[ARG_PHASE] == PHASE_THEATER) {
+        /* THEATER: the one movie the menu chose, then the menu's page again with the same argument. */
+        char name[10];
+        uint8_t skipped = 0;
+        const unsigned movie = arg[ARG_PICK0] & ARG_PICK_ID;
+        ending_name(movie, name);
+        (void)sat_movie_play(&g_player, volume, block, movie == THEATER_OPENING ? "INTRO.MOV" : name, &options, &skipped, 0);
+        SAT_PANIC_IF_ERROR(sat_exec(volume, "MENU.BIN", arg, BOOT_ARG_BYTES));
+        for (;;) {}
+    }
+    if (sat_exec_arg(arg, sizeof arg, &arg_bytes) == SAT_OK && arg_bytes == BOOT_ARG_BYTES &&
         arg[ARG_PHASE] == PHASE_ENDING) {
         char name[10];
         uint8_t skipped = 0;

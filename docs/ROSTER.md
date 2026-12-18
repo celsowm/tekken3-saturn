@@ -94,7 +94,7 @@ uses bank 9.
   Option Mode offers Debug and Music. Team Battle supports team selection,
   fighter swaps, the VS screen, results and the available alternate-costume
   packs. [Team Battle verification](TEAM_BATTLE_RESULTS.md)
-  Theater, full costume selection, and record tables are pending.
+  Full costume selection is pending. THEATER MODE is the mode list's entry before OPTION, offered once all ten original characters are cleared (as the original, modes.md#theater): a list of the opening and each ending (locked ones show `???`; Kuma becomes Panda after the second clear, Yoshimitsu and Ogre open for Doctor B. and True Ogre), played by the intro program (`PHASE_THEATER`) and handed back to the page on the same entry. The original's thumbnail grid, the Tekken 1/2 discs and the sound player are not ported.
 
 ## Menu and controller verification
 

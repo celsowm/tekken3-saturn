@@ -266,7 +266,7 @@ def names(record, out, tmp):
 
 # ---- text in the original fonts ----------------------------------------------------------------
 FONT_TABLE = 0x80021D64                  # USA: 4 x 16 bytes, glyph UV table first (extract_psx_hud.py)
-MODES = ('ARCADE', 'VS', 'TEAM BATTLE', 'TIME ATTACK', 'SURVIVAL', 'TEKKEN BALL', 'TEKKEN FORCE', 'PRACTICE', 'OPTION')
+MODES = ('ARCADE', 'VS', 'TEAM BATTLE', 'TIME ATTACK', 'SURVIVAL', 'TEKKEN BALL', 'TEKKEN FORCE', 'PRACTICE', 'THEATER', 'OPTION')
 # Every string of the option pages (GAME OPTION's labels and values, DEBUG and MUSIC). Font 1 is the mode list's.
 OPTION_FONT = 0
 OPTION_STRINGS = (
@@ -280,7 +280,11 @@ OPTION_STRINGS = (
     'A', 'B', 'C', 'X', 'Y', 'Z', 'L', 'R', 'LP', 'RP', 'LK', 'RK', 'LP+RP', 'LK+RK', 'LP+LK', 'RP+RK', 'LP+RK', 'LK+RP',
     'STEP UP', 'STEP DOWN', 'NO USE', 'LEFT RIGHT CHANGE   Z PLAYER   B BACK',
     'SAVE TO CARTRIDGE', 'LOAD FROM CARTRIDGE', 'SAVE OK!', 'LOAD OK!', 'SAVE ERROR!', 'LOAD ERROR!', 'NO BACKUP CARTRIDGE!',
-    'NO TEKKEN3 FILE!', 'A OK   B BACK')
+    'NO TEKKEN3 FILE!', 'A OK   B BACK',
+    # THEATER: the movie list (the Tekken 3 endings and the opening)
+    'TEKKEN3 MOVIE THEATER', '???', 'OPENING', 'A PLAY   B BACK', 'PAUL', 'LAW', 'LEI', 'KING', 'YOSHIMITSU', 'DOCTOR B.', 'NINA',
+    'HWOARANG', 'XIAOYU', 'EDDY', 'JIN', 'JULIA', 'KUMA', 'PANDA', 'BRYAN', 'HEIHACHI', 'OGRE', 'TRUE OGRE', 'MOKUJIN', 'GUN JACK',
+    'GON', 'ANNA', 'TIGER')
 OPTION_CHARS = tuple(sorted({c for s in OPTION_STRINGS for c in s if c != ' '}))
 # CLUT rows of the system fonts (rows 480+, x 256..): picked against the PS1 capture.
 GOLD, RED, CYAN, WHITE, YELLOW = 5, 2, 3, 6, 39

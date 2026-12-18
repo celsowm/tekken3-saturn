@@ -117,8 +117,7 @@ Status (2026-10-23, details in `docs/FIGHT_ORACLE.md` and `docs/PAUL_STAGE_VDP2.
 - [~] Menus: the roster build has a title sequence, mode list and character
   select at 704x448 (`MENU.BIN`). Arcade, VS, Practice, Time Attack, Survival,
   solo Tekken Ball, Tekken Force, Team Battle and Option Mode have routes from the menu.
-  Team Battle has remaining fidelity and verification work. Theater, record tables, full costume selection and
-  expanded options are pending. [Mode details](ROSTER.md)
+  Team Battle has remaining fidelity and verification work. THEATER MODE (the Tekken 3 movies) is in, and the option pages KEY CONFIGURATION, RECORDS and BACKUP MEMORY; full costume selection, DISPLAY ADJUST and the winning-average table are pending. [Mode details](ROSTER.md)
 - [ ] More stages and characters (the private import covers Paul, Law and stage 0).
 
 ## Milestone 4: completeness and fidelity
