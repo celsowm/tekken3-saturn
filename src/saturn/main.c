@@ -1167,7 +1167,7 @@ static void choose_cpu(const sat_pad_state_t* pad1) {
     (void)pad1;t3_move_probe_set_cpu(0u,1u,4u);
 #else
     /* Ladders use the CPU outside challenger matches. Survival, Time Attack and solo Ball are CPU modes. */
-    const int human2=pad1->connected && g_run_mode==T3_RUN_ARCADE && !(g_menu_flags&ARG_BALL) &&
+    const int human2=pad1->connected && g_run_mode==T3_RUN_ARCADE && (!(g_menu_flags&ARG_BALL) || (g_menu_flags&ARG_VERSUS)) &&
         (!g_ladder || (g_ladder&LADDER_CHALLENGE));
     if(human2)g_arcade_stage=0u;
     {
@@ -1796,10 +1796,10 @@ static sat_result_t simulation_join(sat_parallel_handle_t handle,uint32_t count)
     }
     if(st!=SAT_OK)return st;
     uint32_t written=0;
-    if((st=sat_parallel_result(handle,&written))!=SAT_OK)return st;
+    if((st=sat_parallel_result(handle,&written))!=SAT_OK) return st;
     if(written!=sizeof(g_game))return SAT_ERR_VERIFY_FAILED;
-    if((st=sat_parallel_release(handle))!=SAT_OK)return st;
-    if((st=t3_move_probe_simulation_sync(0))!=SAT_OK)return st;
+    if((st=sat_parallel_release(handle))!=SAT_OK) return st;
+    if((st=t3_move_probe_simulation_sync(0))!=SAT_OK) return st;
     T3_TL(t3_tl_phase(T3_TL_MTICK));
     /* The single-clip bridge has no time-varying generic clip selection.
      * Advance its exact tick count locally; Slave never mutates actor storage. */
@@ -1807,7 +1807,7 @@ static sat_result_t simulation_join(sat_parallel_handle_t handle,uint32_t count)
     const uint16_t master_tick_started=sat_time_frc();
 #endif
     for(uint32_t i=0;i<count;++i)
-        if((st=t3_characters_tick(&g_game))!=SAT_OK)return st;
+        if((st=t3_characters_tick(&g_game))!=SAT_OK) return st;
 #if defined(T3_RATE_METER)
     g_meter.master_tick+=(uint16_t)(sat_time_frc()-master_tick_started);
     g_meter.master_ticks+=count;

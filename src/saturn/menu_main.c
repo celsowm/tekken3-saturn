@@ -80,7 +80,7 @@ enum {
     CODE_WHITE=1, CODE_GREY=2, CODE_GOLD=3, CODE_P1=4, CODE_P2=5, CODE_P1_HI=6, CODE_P2_HI=7,
     SLOT_A=8, SLOT_B=100, GLOW_P1=192, GLOW_P2=198, GLOW_BANDS=6, CODE_BLACK=204, CODE_BAR=205, CODE_BAR_EDGE=206,
     CODE_ARROW=207,
-    ARG_DEBUG=1, ARG_PRACTICE=2, ARG_MUSIC_OFF=16, ARG_VERSUS=32, MODE_DEMO=100,
+    ARG_DEBUG=1, ARG_PRACTICE=2, ARG_MUSIC_OFF=16, MODE_DEMO=100,
     FADE_FRAMES=32, SELECT_TIMER_UNIT=93, SELECT_FRAMES=20*SELECT_TIMER_UNIT,
     PORT_REST_FRAMES=4, PORT_FADE_FRAMES=16,
     LAYERS=SAT_VDP2_LAYER_NBG0|SAT_VDP2_LAYER_NBG1|SAT_VDP2_LAYER_SPRITE|SAT_VDP2_LAYER_BACK
@@ -527,7 +527,7 @@ static int theater_entry(unsigned entry,const char** name) {
     if(entry==THEATER_ENTRIES-1u) {*name="TIGER";return (second>>8&1u)?T3_ENDING_TIGER:-1;}
     const unsigned c=entry-1u;
     *name=g_theater_names[c];
-    if(c==4u) {if(!(cleared&(1u<<4|1u<<19)))return -1;if(!(cleared>>4&1u))*name="DOCTOR B.";return 4;}
+    if(c==4u) {if(!(cleared&(1u<<4|1u<<19)))return -1;if(!(cleared>>4&1u))*name="DOCTOR B";return 4;}
     if(c==14u) {if(!(cleared&(1u<<14|1u<<20)))return -1;if(!(cleared>>14&1u))*name="TRUE OGRE";return 14;}
     if(c==11u) {
         if(second>>11&1u) {*name="PANDA";return T3_ENDING_PANDA;}
@@ -928,7 +928,7 @@ menu:;
                 continue;
             }
             if(option==7) {
-                /* THEATER: up and down choose a movie (locked ones show ???), A plays it, B goes back. */
+                /* THEATER: up and down choose a movie (locked ones show LOCKED), A plays it, B goes back. */
                 const unsigned press=pads.pad[0].pressed;
                 option_pic("TEKKEN3 MOVIE THEATER",MENU_BG_W/2,48);
                 const unsigned top=theater_row<THEATER_ROWS/2u?0u:theater_row-THEATER_ROWS/2u>THEATER_ENTRIES-THEATER_ROWS?THEATER_ENTRIES-THEATER_ROWS:theater_row-THEATER_ROWS/2u;
@@ -938,7 +938,7 @@ menu:;
                     const int movie=theater_entry(entry,&name);
                     const int y=THEATER_FIRST_Y+(int)r*THEATER_PITCH;
                     if(entry==theater_row)rect(48,y-12,SCREEN_W-96,24,((g_now/16u)&1u)?CODE_BAR:CODE_BAR_EDGE);
-                    option_pic(movie<0?"???":name,MENU_BG_W/2,y);
+                    option_pic(movie<0?"LOCKED":name,MENU_BG_W/2,y);
                 }
                 option_pic("A PLAY   B BACK",MENU_BG_W/2,430);
                 if(press&SAT_PAD_UP) {theater_row=theater_row?theater_row-1u:THEATER_ENTRIES-1u;sfx(SFX_UPDOWN);}
@@ -978,8 +978,8 @@ menu:;
                     unsigned copied=0;
                     const sat_result_t st=backup_row?t3_backup_copy(SAT_SAVE_BACKUP_CARTRIDGE,SAT_SAVE_INTERNAL,g_save_workspace,sizeof g_save_workspace,&copied):
                                                      t3_backup_copy(SAT_SAVE_INTERNAL,SAT_SAVE_BACKUP_CARTRIDGE,g_save_workspace,sizeof g_save_workspace,&copied);
-                    backup_message=st==SAT_OK?(backup_row?"LOAD OK!":"SAVE OK!"):st==SAT_ERR_NOT_CONNECTED?"NO BACKUP CARTRIDGE!":
-                                   st==SAT_ERR_NOT_FOUND?"NO TEKKEN3 FILE!":backup_row?"LOAD ERROR!":"SAVE ERROR!";
+                    backup_message=st==SAT_OK?(backup_row?"LOAD OK":"SAVE OK"):st==SAT_ERR_NOT_CONNECTED?"NO BACKUP CARTRIDGE":
+                                   st==SAT_ERR_NOT_FOUND?"NO TEKKEN3 FILE":backup_row?"LOAD ERROR":"SAVE ERROR";
                     if(st==SAT_OK && backup_row) {   /* the loaded records are the ones in use now */
                         (void)t3_options_save_load(&g_options,g_save_workspace,sizeof g_save_workspace);
                         (void)t3_keys_save_load(&g_keys_cfg,g_save_workspace,sizeof g_save_workspace);
@@ -1983,6 +1983,7 @@ static void ladder_start(void) {
     ladder_pick();
 }
 
+static int g_select_two;   /* the last selection was two human players */
 static void select_flow(uint8_t picks[2],int ladder,int force) {
     pads_t pads;
     /* SELECT CURSOR HOLD keeps each cursor on its last pick; otherwise it starts on the first character. */
@@ -1993,7 +1994,7 @@ static void select_flow(uint8_t picks[2],int ladder,int force) {
     int two=0;
     unsigned chosen[2]={0,0},shown[2]={FIGHTERS+1,FIGHTERS+1},rest[2]={0,0},fade_in[2]={0,0};
     /* Tekken Ball: the type choice runs between the player's pick and the end (ball.type is the type shown) */
-    unsigned ball_phase=0,ball_phase_start=0;
+    unsigned ball_phase=0,ball_phase_start=0,ball_side=0,first_side=2;   /* ball_side: the pad that picks the type (the first to finish when two play) */
     ball_roll_t ball={0,0,1,(uint8_t)(g_select_ball<3u?g_select_ball:0u)};
     backdrop_show(0);
     g_hide_locked=&g_unlocks.unlocked;
@@ -2009,26 +2010,35 @@ static void select_flow(uint8_t picks[2],int ladder,int force) {
     for(unsigned elapsed=0,t0=g_now;(elapsed<SELECT_FRAMES||ball_phase)&&!(chosen[0]&&chosen[1]);elapsed=g_now-t0) {
         frame_begin(&pads);
         fade(elapsed<FADE_FRAMES?-255+(int)(elapsed*255/FADE_FRAMES):0);
-        two=pads.pad[1].connected&&!ladder&&!force&&run==T3_RUN_ARCADE;
+        two=pads.pad[1].connected&&!ladder&&(!force||g_select_ball<3u)&&run==T3_RUN_ARCADE;   /* Tekken Ball (force with a ball type) takes a second player too */
         if(ball_phase) {
             /* the original steps every field; this loop runs every other one */
             ball_roll_field(&ball);ball_roll_field(&ball);
-            if(pads.pad[0].pressed&SAT_PAD_LEFT) {ball.target=-0x1000;ball.dir=-1;}
-            if(pads.pad[0].pressed&SAT_PAD_RIGHT) {ball.target=0x1000;ball.dir=1;}
+            const sat_pad_state_t* bp=&pads.pad[ball_side];
+            if(bp->pressed&SAT_PAD_LEFT) {ball.target=-0x1000;ball.dir=-1;}
+            if(bp->pressed&SAT_PAD_RIGHT) {ball.target=0x1000;ball.dir=1;}
             if(ball_roll_rests(&ball)) {
-                if(pads.pad[0].pressed&SAT_PAD_B) {
+                if(bp->pressed&SAT_PAD_B) {
                     /* back to the fighter: the silhouette and the select's text palettes return */
                     t0+=elapsed-ball_phase_start;
                     elapsed=ball_phase_start;
-                    ball_phase=0;chosen[0]=0;shown[1]=FIGHTERS+1;rest[1]=PORT_REST_FRAMES;g_spin_loaded=-1;g_small_loaded=-1;
+                    ball_phase=0;chosen[0]=0;first_side=2;shown[1]=FIGHTERS+1;rest[1]=PORT_REST_FRAMES;g_spin_loaded=-1;g_small_loaded=-1;
                     text_palettes(1);
-                } else if(pads.pad[0].pressed&START_BUTTONS) {chosen[1]=1;sfx(SFX_PICK);}
+                } else if(bp->pressed&START_BUTTONS) {chosen[1]=1;sfx(SFX_PICK);}
             }
         } else if(two) {
             for(unsigned side=0;side<2;++side) {
                 if(chosen[side])continue;
                 cursor[side]=steer(cursor[side],&pads.pad[side]);
-                if(pads.pad[side].pressed&START_BUTTONS) {chosen[side]=1;sfx(SFX_PICK);}
+                if(pads.pad[side].pressed&START_BUTTONS) {chosen[side]=1;if(first_side>1u)first_side=side;sfx(SFX_PICK);}
+            }
+            if(g_select_ball<3u && chosen[0] && chosen[1]) {
+                /* Tekken Ball for two: both fighters are in, then the side that finished first picks the ball's type
+                 * (modes.md, "Tekken Ball's select"). */
+                chosen[1]=0;ball_phase=1;ball=(ball_roll_t){0,0,1,ball.type};
+                ball_phase_start=elapsed;ball_side=first_side<2u?first_side:0u;
+                shown[1]=SILHOUETTE;rest[1]=0;fade_in[1]=PORT_FADE_FRAMES+1u;
+                text_palettes(3);
             }
         } else if(!chosen[0]) {
             cursor[0]=steer(cursor[0],&pads.pad[0]);
@@ -2132,6 +2142,7 @@ static void select_flow(uint8_t picks[2],int ladder,int force) {
 #if defined(T3_LADDER_SELFTEST_KEY)
     if(ladder) {picks[0]=(uint8_t)(T3_LADDER_SELFTEST_KEY>>2);g_costume=(uint8_t)(T3_LADDER_SELFTEST_KEY&3);}
 #endif
+    g_select_two=two;
     if(g_select_ball<3u)g_select_ball=ball.type;   /* Tekken Ball: the type chosen (or shown when time ran out) */
     if(ladder)ladder_start();
     else if(!(g_arg[ARG_LADDER]&LADDER_CHALLENGE))g_arg[ARG_LADDER]=0;   /* a challenger keeps the run */
@@ -2868,14 +2879,14 @@ int main(void) {
             if(!ball_again)for(unsigned c=0;c<BALL_CHARACTERS;++c)choice.met[c]=0;
             if(g_arg[4]&ARG_BALL_PLAYED)choice.first_done=1;
             choice.unlocked=BALL_OPPONENT_POOL;choice.lcg=g_now*2654435761u+1u;choice.frame=g_now;
-            g_arg[ARG_PICK1]=(uint8_t)(t3_ball_opponent(&choice)>>2);
+            if(!g_select_two)g_arg[ARG_PICK1]=(uint8_t)(t3_ball_opponent(&choice)>>2);   /* two players: the second picked his own */
             (void)t3_ball_save_store(&choice,g_save_workspace,sizeof g_save_workspace);
         }
         g_arg[0]=PHASE_FIGHT;
         g_arg[ARG_STAGE]=g_ball_option;
         /* the match starts at round 1: the carried rounds are the arcade's (the first-game mark is a flag bit) */
         g_arg[ARG_CARRY_WINS]=g_arg[ARG_CARRY_WINS+1]=g_arg[ARG_CARRY_PLAYED]=0;
-        g_arg[4]=(uint8_t)((g_arg[4]&(ARG_DEBUG|ARG_MUSIC_OFF))|ARG_BALL|ARG_BALL_PLAYED);
+        g_arg[4]=(uint8_t)((g_arg[4]&(ARG_DEBUG|ARG_MUSIC_OFF))|ARG_BALL|ARG_BALL_PLAYED|(g_select_two?ARG_VERSUS:0u));
         g_arg[5]=g_arg[6]=g_arg[7]=0;g_arg[ARG_LADDER]=0;
 #if defined(T3_VS_SCREEN)
         SAT_PANIC_IF_ERROR(cache_portraits());

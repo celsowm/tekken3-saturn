@@ -18,6 +18,7 @@ enum {
     ARG_KEYS=18,           /* eight bytes: KEY CONFIGURATION (key_config.h); all zero is the default layout */
     /* LADDER_CHALLENGE: a challenger's VS match interrupts the run; LADDER_SWAP: port 2's player
      * won one and carries the run on, so the fight reads the two pads the other way round. */
+    ARG_VERSUS=0x20,       /* ARG_FLAGS bit 5: VS MODE, or a two-player TEKKEN BALL (with ARG_BALL) */
     ARG_BALL=0x40,         /* ARG_FLAGS bit 6 */
     ARG_BALL_PLAYED=0x80,  /* ARG_FLAGS bit 7: a Tekken Ball game has been played (the next opponent is not forced to be Gon) */
     ARG_TEAM=0x80,         /* ARG_FLAGS bit 7 (alias): TEAM BATTLE mode (mutually exclusive with ARG_BALL) */

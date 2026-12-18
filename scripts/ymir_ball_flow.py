@@ -19,6 +19,28 @@ ROOT = Path(__file__).resolve().parents[1]
 SHOTS = (2300, 2440, 2600, 3300, 3700, 4300, 5000, 5600, 6200, 6800, 7400, 8000)
 
 
+def script_two(select=3300, ball_type=0):
+    """Two controllers: both pick on the select (port 1 first, so it picks the ball's type), then port 2 punches in the fight."""
+    events = [(0, 1, 'NONE'), (0, 2, 'NONE')]
+
+    def tap(at, port, button, length=6):
+        events.extend([(at, port, button), (at + length, port, 'NONE')])
+    for at in (1700, 1760, 2250):
+        tap(at, 1, 'START')
+    for k in range(5):
+        tap(2330 + 20 * k, 1, 'DOWN')
+    tap(2460, 1, 'START')
+    tap(select, 1, 'START')
+    tap(select + 60, 2, 'RIGHT'); tap(select + 120, 2, 'START')    # port 2 takes the next fighter
+    for k in range(ball_type):
+        tap(select + 200 + 40 * k, 1, 'LEFT')
+    confirm = select + 240 + 40 * ball_type
+    tap(confirm, 1, 'START'); tap(confirm + 120, 1, 'START')
+    for k in range(30):
+        tap(5200 + 150 * k, 2, 'Y'); tap(5240 + 150 * k, 1, 'X')
+    return ''.join(f'{f} {port} buttons={b}\n' for f, port, b in sorted(events))
+
+
 def script(select=3300, ball_type=0, pause_at=0, pause_item=0, right=0):
     lines = ['0 NONE']
 
@@ -65,15 +87,17 @@ def main():
     p.add_argument('--right', type=int, default=0, help='press RIGHT this many times on the select screen first (another fighter)')
     p.add_argument('--pause-at', type=int, default=0, help='press START in the fight at this field (the pause menu)')
     p.add_argument('--pause-item', type=int, default=0, help='the pause menu item to choose: 0 CANCEL, 1 COMMAND, 2 RESET, 3 HOW TO')
+    p.add_argument('--two', action='store_true', help='two controllers: both pick, port 1 chooses the ball type, port 2 plays')
     p.add_argument('--keep', action='store_true', help='keep the full-size screenshots next to the sheet')
     p.add_argument('--probe-arg', action='append', default=[], help='an extra probe argument (repeat; e.g. --probe-arg=--watch-write=ADDR:4)')
     args = p.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     pad = args.out / 'ball.pad'
-    pad.write_text(script(args.select, args.ball_type, args.pause_at, args.pause_item, args.right))
+    pad.write_text(script_two(args.select, args.ball_type) if args.two else script(args.select, args.ball_type, args.pause_at, args.pause_item, args.right))
     disc = args.disc or args.build / 'disc/tekken3.cue'
     command = [str(args.probe), '--iso', str(disc), '--bin', str(args.build / 'tekken3_saturn.app.bin'),
-               '--bios', str(args.bios), '--frames', str(args.frames), '--out', str(args.out / 'run.json'), '--pad-script', str(pad)]
+               '--bios', str(args.bios), '--frames', str(args.frames), '--out', str(args.out / 'run.json')]
+    command += ['--port-device', '1:pad', '--port-device', '2:pad', '--device-script', str(pad)] if args.two else ['--pad-script', str(pad)]
     for field in args.shots:
         command += ['--screenshot', f'{field}:{args.out / f"{field}.png"}']
     for extra in args.probe_arg:

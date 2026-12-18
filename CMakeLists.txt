@@ -2590,6 +2590,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         endforeach()
         target_include_directories(tekken3_fight_ball PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/game>")
         target_compile_definitions(tekken3_fight_ball PUBLIC T3_PSX_BALL=1)
+        # The fight library's PUBLIC definitions shape structs the program shares with it (T3_PSX_HAND_CHANNELS adds config fields):
+        # BALL.BIN must see the same ones, or the program and the library disagree on t3_psx_match_config_t.
+        get_target_property(_t3_fight_public tekken3_fight INTERFACE_COMPILE_DEFINITIONS)
+        if(_t3_fight_public)
+            target_compile_definitions(tekken3_fight_ball PUBLIC ${_t3_fight_public})
+        endif()
         # Ball's Work RAM High has no room for the simulation profile's instrumentation.
         get_target_property(_t3_ball_lib_defs tekken3_fight_ball COMPILE_DEFINITIONS)
         if(_t3_ball_lib_defs)
