@@ -3,7 +3,7 @@
 /* The argument the intro, menu and fight programs hand each other through sat_exec.
  * A program that receives a different size treats the start as a cold boot. */
 enum {
-    BOOT_ARG_BYTES=18,
+    BOOT_ARG_BYTES=26,
     ARG_PHASE=0, ARG_PICK0=1, ARG_PICK1=2,
     /* An arcade ladder's picks carry the costume in their top bits (character ids stay below 64). */
     ARG_PICK_ID=0x3F, ARG_COSTUME_SHIFT=6,
@@ -15,6 +15,7 @@ enum {
     ARG_CARRY_WINS=13,     /* two bytes: both sides' round wins */
     ARG_CARRY_PLAYED=15,   /* rounds played */
     ARG_OPTIONS=16,        /* two bytes: GAME OPTION (game_options.h), set by the menu for every fight and read back on a restart */
+    ARG_KEYS=18,           /* eight bytes: KEY CONFIGURATION (key_config.h); all zero is the default layout */
     /* LADDER_CHALLENGE: a challenger's VS match interrupts the run; LADDER_SWAP: port 2's player
      * won one and carries the run on, so the fight reads the two pads the other way round. */
     ARG_BALL=0x40,         /* ARG_FLAGS bit 6 */

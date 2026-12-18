@@ -19,6 +19,8 @@
 #include "unlock_save.h"
 #include "options_save.h"
 #include "game_options.h"
+#include "key_config.h"
+#include "keys_save.h"
 #include "boot_arg.h"
 #if defined(T3_BALL_PROGRAM)
 #include "ball_flow.h"
@@ -97,6 +99,7 @@ static uint16_t g_port_pal[2][PORT_PAL_WORDS];
 static uint8_t g_port_cache[SILHOUETTE+1][PORT_FILE] __attribute__((section(".wram_l"),aligned(4)));
 static uint8_t g_arg[BOOT_ARG_BYTES]={PHASE_SELECT,0,1};
 static t3_game_options_t g_options;   /* GAME OPTION: loaded from the backup, sent to each fight in g_arg */
+static t3_key_config_t g_keys_cfg;    /* KEY CONFIGURATION: the same */
 /* The arcade ladder player's costume: g_arg holds bare ids, and start_program adds the costumes (boot_arg.h). */
 static uint8_t g_costume;
 /* The unlocked characters and the arcade statistics (unlocks.h), read from the internal backup at start-up. */
@@ -310,6 +313,7 @@ static void team_vs_overlay(void);
 /* Under a faded-out screen: the VS screen goes up and stays up while 0.BIN is read. */
 static void start_program(const char* program) {
     t3_game_options_pack(&g_options,g_arg+ARG_OPTIONS);   /* the fight reads GAME OPTION from the argument */
+    t3_key_config_pack(&g_keys_cfg,g_arg+ARG_KEYS);       /* and KEY CONFIGURATION */
     if((g_arg[ARG_FLAGS]&(ARG_TEAM|ARG_BALL))==ARG_TEAM) {
         uint8_t packet[BOOT_ARG_BYTES+sizeof g_team_handoff];
         __builtin_memcpy(packet,g_arg,BOOT_ARG_BYTES);
@@ -487,6 +491,20 @@ static void option_pic(const char* s,int bg_cx,int y) {
     for(unsigned i=0;i<n;++i)
         if(s[i]!=' ')pic_left(option_glyph(s[i]),left+(int)(i*TX_OPT_ADVANCE)-TX_OPT_MARGIN,y);
 }
+
+/* The same, from the left edge bg_x. */
+static void option_left(const char* s,int bg_x,int y) {
+    unsigned n=0;
+    while(s[n])++n;
+    option_pic(s,bg_x+(int)(n*TX_OPT_ADVANCE)/2,y);
+}
+
+/* KEY CONFIGURATION: the Saturn pad's buttons in the layout's order, and the thirteen actions. */
+static const char* const g_key_buttons[T3_KEY_BUTTONS]={"A","B","C","X","Y","Z","L","R"};
+static const char* const g_key_actions[T3_KEY_ACTIONS]={"LP","RP","LK","RK","LP+RP","LK+RK","LP+LK","RP+RK","LP+RK","LK+RP",
+    "STEP UP","STEP DOWN","NO USE"};
+enum { OPTION_PAGES=5 };
+enum { KEY_FIRST_Y=118, KEY_PITCH=26, KEY_ROWS=T3_KEY_BUTTONS+2, KEY_LABEL_X=34, KEY_P1_X=120, KEY_P2_X=236 };
 
 static void rect(int x,int y,int w,int h,unsigned code) {
     const int left=dx(x),right=dx(x+w);
@@ -772,8 +790,8 @@ title:
 menu:;
     {
         /* The ring of modes around the selected row, 26 dots apart (the original's 28 of 480). */
-        unsigned selected=0,idle=0,option=0,option_row=0,leaving=0,game_row=0;
-        uint8_t game_before[T3_GAME_OPTIONS_BYTES];
+        unsigned selected=0,idle=0,option=0,option_row=0,leaving=0,game_row=0,key_row=0,key_player=0;
+        uint8_t game_before[T3_GAME_OPTIONS_BYTES],keys_before[T3_KEY_BYTES];
         backdrop_show(1);
         fade(0);
         for(;;) {
@@ -790,24 +808,32 @@ menu:;
             }
             rect(0,296,SCREEN_W,SCREEN_H-296,CODE_BLACK);
             if(option==2) {
-                /* GAME OPTION: the nine settings. Up and down move, left and right (or A, X) change the value;
-                 * B or Start goes back to OPTION MODE, and the settings are kept when they changed. */
+                /* GAME OPTION: the nine settings, then the debug and music switches. Up and down move, left and right
+                 * (or A, X) change the value; B or Start goes back to OPTION MODE, and the settings are kept when they
+                 * changed. */
                 const unsigned press=pads.pad[0].pressed;
                 option_pic("GAME OPTION",MENU_BG_W/2,66);
-                for(unsigned item=0;item<T3_OPT_ITEMS;++item) {
-                    const int y=GAME_FIRST_Y+(int)item*GAME_PITCH;
+                for(unsigned item=0;item<T3_OPT_ITEMS+2u;++item) {
+                    const int y=GAME_FIRST_Y+(int)item*GAME_PITCH-(item>=T3_OPT_ITEMS?6:0);
                     const unsigned on=item==game_row;
                     if(on)rect(48,y-12,SCREEN_W-96,24,((g_now/16u)&1u)?CODE_BAR:CODE_BAR_EDGE);
-                    option_pic(g_option_labels[item],GAME_LABEL_X,y);
-                    option_pic(g_option_values[item][*t3_game_options_field(&g_options,item)],GAME_VALUE_X,y);
+                    if(item<T3_OPT_ITEMS) {
+                        option_pic(g_option_labels[item],GAME_LABEL_X,y);
+                        option_pic(g_option_values[item][*t3_game_options_field(&g_options,item)],GAME_VALUE_X,y);
+                    } else
+                        option_pic(item==T3_OPT_ITEMS?(g_arg[4]&ARG_DEBUG?"DEBUG: ON":"DEBUG: OFF"):
+                                   (g_arg[4]&ARG_MUSIC_OFF?"MUSIC: OFF":"MUSIC: ON"),MENU_BG_W/2,y);
                 }
                 option_pic("LEFT AND RIGHT CHANGE   B BACK",MENU_BG_W/2,430);
-                if(press&SAT_PAD_UP) {game_row=game_row?game_row-1u:T3_OPT_ITEMS-1u;sfx(SFX_UPDOWN);}
-                if(press&SAT_PAD_DOWN) {game_row=(game_row+1u)%T3_OPT_ITEMS;sfx(SFX_UPDOWN);}
+                if(press&SAT_PAD_UP) {game_row=game_row?game_row-1u:T3_OPT_ITEMS+1u;sfx(SFX_UPDOWN);}
+                if(press&SAT_PAD_DOWN) {game_row=(game_row+1u)%(T3_OPT_ITEMS+2u);sfx(SFX_UPDOWN);}
                 if(press&(SAT_PAD_LEFT|SAT_PAD_RIGHT|SAT_PAD_A|SAT_PAD_X)) {
-                    uint8_t* field=t3_game_options_field(&g_options,game_row);
-                    const unsigned count=t3_game_options_values(game_row);
-                    *field=(uint8_t)((press&SAT_PAD_LEFT)?(*field+count-1u)%count:(*field+1u)%count);
+                    if(game_row>=T3_OPT_ITEMS)g_arg[4]^=game_row==T3_OPT_ITEMS?ARG_DEBUG:ARG_MUSIC_OFF;
+                    else {
+                        uint8_t* field=t3_game_options_field(&g_options,game_row);
+                        const unsigned count=t3_game_options_values(game_row);
+                        *field=(uint8_t)((press&SAT_PAD_LEFT)?(*field+count-1u)%count:(*field+1u)%count);
+                    }
                     sfx(SFX_CONFIRM);
                 }
                 if(press&(SAT_PAD_B|SAT_PAD_START)) {
@@ -822,29 +848,78 @@ menu:;
                 frame_end();
                 continue;
             }
-            if(option) {
-                /* OPTION MODE: GAME OPTION, then the debug and music switches. */
-                option_pic("OPTION MODE",MENU_BG_W/2,330);
-                for(unsigned r=0;r<3;++r)if(option_row==r)rect(48,362+(int)r*24-12,SCREEN_W-96,24,CODE_BAR);
-                option_pic("GAME OPTION",MENU_BG_W/2,362);
-                option_pic(g_arg[4]&ARG_DEBUG?"DEBUG: ON":"DEBUG: OFF",MENU_BG_W/2,386);
-                option_pic(g_arg[4]&ARG_MUSIC_OFF?"MUSIC: OFF":"MUSIC: ON",MENU_BG_W/2,410);
+            if(option==5) {
+                /* KEY CONFIGURATION (modes.md): each pad button of both players gets one of the thirteen actions. Up and
+                 * down choose the button, left and right the action; Z (or L, R) moves to the other player's column;
+                 * DEFAULT restores the layout, EXIT (or B) saves it if it changed and goes back. */
                 const unsigned press=pads.pad[0].pressed;
-                if(press&SAT_PAD_UP)option_row=option_row?option_row-1u:2u;
-                if(press&SAT_PAD_DOWN)option_row=(option_row+1u)%3u;
+                option_pic("KEY CONFIGURATION",MENU_BG_W/2,48);
+                option_left("BUTTON",8,92);
+                option_pic("PLAYER 1",KEY_P1_X,92);
+                option_pic("PLAYER 2",KEY_P2_X,92);
+                for(unsigned row=0;row<KEY_ROWS;++row) {
+                    const int y=KEY_FIRST_Y+(int)row*KEY_PITCH+(row>=T3_KEY_BUTTONS?10:0);
+                    if(row==key_row)rect(40,y-12,SCREEN_W-80,24,((g_now/16u)&1u)?CODE_BAR:CODE_BAR_EDGE);
+                    if(row<T3_KEY_BUTTONS) {
+                        option_left(g_key_buttons[row],KEY_LABEL_X+20,y);
+                        for(unsigned p=0;p<2u;++p)
+                            option_pic(g_key_actions[g_keys_cfg.action[p][row]],p?KEY_P2_X:KEY_P1_X,y);
+                        if(row==key_row)rect((key_player?KEY_P2_X:KEY_P1_X)*2-80,y+12,160,2,CODE_GOLD);
+                    } else
+                        option_pic(row==T3_KEY_BUTTONS?"DEFAULT":"EXIT",MENU_BG_W/2,y);
+                }
+                option_pic("LEFT RIGHT CHANGE   Z PLAYER   B BACK",MENU_BG_W/2,432);
+                if(press&SAT_PAD_UP) {key_row=key_row?key_row-1u:KEY_ROWS-1u;sfx(SFX_UPDOWN);}
+                if(press&SAT_PAD_DOWN) {key_row=(key_row+1u)%KEY_ROWS;sfx(SFX_UPDOWN);}
+                if(press&(SAT_PAD_Z|SAT_PAD_L|SAT_PAD_R)) {key_player^=1u;sfx(SFX_UPDOWN);}
+                if(key_row<T3_KEY_BUTTONS && (press&(SAT_PAD_LEFT|SAT_PAD_RIGHT|SAT_PAD_A|SAT_PAD_X))) {
+                    uint8_t* action=&g_keys_cfg.action[key_player][key_row];
+                    *action=(uint8_t)((press&SAT_PAD_LEFT)?(*action+T3_KEY_ACTIONS-1u)%T3_KEY_ACTIONS:(*action+1u)%T3_KEY_ACTIONS);
+                    sfx(SFX_CONFIRM);
+                }
+                if(key_row==T3_KEY_BUTTONS && (press&(SAT_PAD_A|SAT_PAD_X|SAT_PAD_START))) {
+                    t3_key_config_default(&g_keys_cfg);
+                    sfx(SFX_CONFIRM);
+                }
+                if((press&SAT_PAD_B) || (key_row==KEY_ROWS-1u && (press&(SAT_PAD_A|SAT_PAD_X|SAT_PAD_START)))) {
+                    uint8_t after[T3_KEY_BYTES];
+                    t3_key_config_pack(&g_keys_cfg,after);
+                    if(__builtin_memcmp(after,keys_before,T3_KEY_BYTES))
+                        (void)t3_keys_save_store(&g_keys_cfg,g_save_workspace,sizeof g_save_workspace);
+                    backdrop_show(1);
+                    option=1;
+                    idle=0;
+                }
+                frame_end();
+                continue;
+            }
+            if(option) {
+                /* OPTION MODE: the pages the original's options screen has. */
+                static const char* const pages[OPTION_PAGES]={"GAME OPTION","RECORDS","BACKUP MEMORY","KEY CONFIGURATION","DISPLAY ADJUST"};
+                option_pic("OPTION MODE",MENU_BG_W/2,322);
+                for(unsigned r=0;r<OPTION_PAGES;++r) {
+                    const int y=346+(int)r*22;
+                    if(option_row==r)rect(48,y-11,SCREEN_W-96,22,CODE_BAR);
+                    option_pic(pages[r],MENU_BG_W/2,y);
+                }
+                const unsigned press=pads.pad[0].pressed;
+                if(press&SAT_PAD_UP)option_row=option_row?option_row-1u:OPTION_PAGES-1u;
+                if(press&SAT_PAD_DOWN)option_row=(option_row+1u)%OPTION_PAGES;
                 if(press&SAT_PAD_B) {
                     option=0;
                     idle=0;
-                } else if((press&(SAT_PAD_A|SAT_PAD_START)) && option_row==0) {
-                    option=2;
-                    game_row=0;
-                    t3_game_options_pack(&g_options,game_before);
-                    backdrop_show(0);   /* the back colour is the page; a full-screen rectangle took VDP1 time */
-                } else if(press&SAT_PAD_START) {
-                    option=0;
-                    idle=0;
-                } else if(press&(SAT_PAD_LEFT|SAT_PAD_RIGHT|SAT_PAD_A|SAT_PAD_X) && option_row) {
-                    g_arg[4]^=option_row==1?ARG_DEBUG:ARG_MUSIC_OFF;
+                } else if(press&(SAT_PAD_A|SAT_PAD_X|SAT_PAD_START)) {
+                    if(option_row==0) {
+                        option=2;
+                        game_row=0;
+                        t3_game_options_pack(&g_options,game_before);
+                        backdrop_show(0);   /* the back colour is the page; a full-screen rectangle took VDP1 time */
+                    } else if(option_row==3) {
+                        option=5;
+                        key_row=0;key_player=0;
+                        t3_key_config_pack(&g_keys_cfg,keys_before);
+                        backdrop_show(0);
+                    }
                 }
                 frame_end();
                 continue;
@@ -2597,6 +2672,8 @@ int main(void) {
       T3TRACE("SAVE UNLOCK RC",unlocked); (void)unlocked; }
     { const sat_result_t options=t3_options_save_load(&g_options,g_save_workspace,sizeof g_save_workspace);
       (void)options; }
+    { const sat_result_t keys=t3_keys_save_load(&g_keys_cfg,g_save_workspace,sizeof g_save_workspace);
+      (void)keys; }
 #if defined(T3_UNLOCK_PROBE_CLEARED)
     g_unlocks.cleared|=T3_UNLOCK_PROBE_CLEARED;   /* test builds: earlier clears, so the next one reaches a late step */
 #endif

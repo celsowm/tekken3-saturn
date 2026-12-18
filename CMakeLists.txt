@@ -26,7 +26,7 @@ target_sources(tekken3_fight PRIVATE src/game/psx_ai.c src/game/psx_ai_game.c sr
 # Tekken Ball runs once per tick on the Slave; the high Work RAM image has no slack (docs/TEKKEN_BALL_PLAN.md), so it is built for size.
 set_source_files_properties(src/game/ball_rules.c src/game/ball_game.c src/game/ball_flow.c src/game/ball_hud.c src/game/ball_ai.c PROPERTIES COMPILE_OPTIONS "-Os")
 target_sources(tekken3_fight PRIVATE src/game/psx_camera.c src/game/psx_match_camera.c src/game/select_grid.c src/game/run_rules.c src/game/run_records.c src/game/name_entry.c
-    src/game/arcade_ladder.c src/game/unlocks.c src/game/game_options.c)
+    src/game/arcade_ladder.c src/game/unlocks.c src/game/game_options.c src/game/key_config.c)
 target_sources(tekken3_fight PRIVATE src/game/stage_backdrop.c src/game/stage_floor_center.c src/game/stage_rules.c src/game/practice_data.c src/game/practice_dummy.c src/game/practice_menu.c src/game/pause_menu.c src/game/practice_keys.c src/game/practice_signal.c src/game/practice_guide.c src/game/practice_replay.c src/game/practice_commands.c)
 target_sources(tekken3_fight PRIVATE src/game/tick_clock.c)
 # Most fields one image may catch up; below 60/N images/s the game plays slower.
@@ -65,7 +65,7 @@ add_library(tekken3_fight_force STATIC
     src/game/psx_force_level.c src/game/psx_force_target.c src/game/psx_force_walls.c src/game/psx_force_floor.c src/game/psx_force_camera.c src/game/psx_force_handoff.c src/game/force_progress.c src/game/psx_head.c src/game/psx_blink.c src/game/psx_hands.c src/game/psx_fighter_sounds.c
     src/game/psx_ai.c src/game/psx_ai_game.c src/game/ball_rules.c src/game/ball_flow.c src/game/ball_progress.c src/game/ball_hud.c src/game/ball_game.c src/game/ball_backdrop.c src/game/ball_ai.c src/game/ball_pose.c src/game/ball_light.c
     src/game/psx_camera.c src/game/psx_match_camera.c src/game/select_grid.c src/game/run_rules.c
-        src/game/arcade_ladder.c src/game/unlocks.c src/game/game_options.c
+        src/game/arcade_ladder.c src/game/unlocks.c src/game/game_options.c src/game/key_config.c
     src/game/stage_backdrop.c src/game/stage_floor_center.c src/game/stage_rules.c src/game/practice_data.c src/game/practice_dummy.c src/game/practice_menu.c src/game/pause_menu.c src/game/practice_keys.c src/game/practice_signal.c src/game/practice_guide.c src/game/practice_replay.c src/game/practice_commands.c
     src/game/tick_clock.c
     src/game/psx_local_pose.c
@@ -175,7 +175,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         src/saturn/stage_cdda.c src/saturn/roster_names.c src/saturn/practice_hud.c
         src/saturn/practice_font.c src/saturn/practice_icons.c src/saturn/sfx.c
         src/saturn/original_hud.c src/saturn/stage_vdp2.c src/saturn/vs_screen.c src/saturn/flipbook_burst.c src/saturn/combat_events.c
-        src/saturn/fighter_hands.c src/game/psx_hands.c
+        src/saturn/fighter_hands.c src/game/psx_hands.c src/game/key_config.c
         PROPERTIES COMPILE_OPTIONS "-Os")
     # The CPU AI's bus glue: its hot reads are memoized, so size wins.
     # The AI itself costs about 280 of a tick's 2,000 FRC/128 in Mednafen; -Os
@@ -2322,7 +2322,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         endif()
 
         add_executable(tekken3_menu src/saturn/menu_main.c src/saturn/disc.c src/saturn/roster_names.c
-            src/saturn/team_met_save.c src/game/team_fill.c src/game/team_battle.c src/game/select_grid.c src/game/arcade_ladder.c src/game/unlocks.c src/saturn/unlock_save.c src/saturn/options_save.c src/game/game_options.c src/game/run_records.c src/game/name_entry.c src/saturn/run_save.c "${_t3_menu_gen}/menu_layout.h")
+            src/saturn/team_met_save.c src/game/team_fill.c src/game/team_battle.c src/game/select_grid.c src/game/arcade_ladder.c src/game/unlocks.c src/saturn/unlock_save.c src/saturn/options_save.c src/saturn/keys_save.c src/game/game_options.c src/game/key_config.c src/game/run_records.c src/game/name_entry.c src/saturn/run_save.c "${_t3_menu_gen}/menu_layout.h")
         if(_t3_ranking_art)
             target_compile_definitions(tekken3_menu PRIVATE T3_RANKING_ART=1)
         endif()
@@ -3129,6 +3129,10 @@ else()
         target_link_libraries(test_game_options PRIVATE tekken3_fight)
         target_compile_options(test_game_options PRIVATE -Wall -Wextra -Werror -UNDEBUG)
         add_test(NAME game_option_settings COMMAND test_game_options)
+        add_executable(test_key_config tests/test_key_config.c)
+        target_link_libraries(test_key_config PRIVATE tekken3_fight)
+        target_compile_options(test_key_config PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+        add_test(NAME key_configuration COMMAND test_key_config)
         add_executable(test_practice_keys tests/test_practice_keys.c)
         target_link_libraries(test_practice_keys PRIVATE tekken3_fight)
         target_compile_options(test_practice_keys PRIVATE -Wall -Wextra -Werror -UNDEBUG)

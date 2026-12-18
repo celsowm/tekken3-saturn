@@ -274,7 +274,11 @@ OPTION_STRINGS = (
     'DIFFICULTY LEVEL', 'FIGHT COUNT', 'ROUND TIME', 'CHARACTER CHANGE AT CONTINUE', 'GUARD DAMAGE',
     'SELECT CURSOR HOLD', 'QUICK SELECT', 'BGM SELECT', 'SPEAKER OUT',
     'EASY', 'MEDIUM', 'HARD', '1', '2', '3', '4', '5', '20 SEC', '30 SEC', '40 SEC', '50 SEC', '60 SEC', 'INFINITY',
-    'NO', 'YES', 'ARRANGE', 'ARCADE', 'SILENT', 'MONO', 'STEREO', 'LEFT AND RIGHT CHANGE   B BACK')
+    'NO', 'YES', 'ARRANGE', 'ARCADE', 'SILENT', 'MONO', 'STEREO', 'LEFT AND RIGHT CHANGE   B BACK',
+    # KEY CONFIGURATION: the Saturn pad's eight buttons and the original's thirteen actions
+    'RECORDS', 'BACKUP MEMORY', 'KEY CONFIGURATION', 'DISPLAY ADJUST', 'PLAYER 1', 'PLAYER 2', 'BUTTON', 'DEFAULT', 'EXIT',
+    'A', 'B', 'C', 'X', 'Y', 'Z', 'L', 'R', 'LP', 'RP', 'LK', 'RK', 'LP+RP', 'LK+RK', 'LP+LK', 'RP+RK', 'LP+RK', 'LK+RP',
+    'STEP UP', 'STEP DOWN', 'NO USE', 'LEFT RIGHT CHANGE   Z PLAYER   B BACK')
 OPTION_CHARS = tuple(sorted({c for s in OPTION_STRINGS for c in s if c != ' '}))
 # CLUT rows of the system fonts (rows 480+, x 256..): picked against the PS1 capture.
 GOLD, RED, CYAN, WHITE, YELLOW = 5, 2, 3, 6, 39

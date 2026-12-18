@@ -16,6 +16,7 @@
 #include "practice_menu.h"
 #include "pause_menu.h"
 #include "game_options.h"
+#include "key_config.h"
 #include "practice_keys.h"
 #include "practice_signal.h"
 #include "practice_commands.h"
@@ -1104,17 +1105,23 @@ static uint32_t g_run_mark;
 
 
 
+static t3_key_config_t g_key_layout;   /* KEY CONFIGURATION: from the boot argument (the default layout without one) */
+static t3_key_step_t g_key_step[2];
+static uint8_t g_key_arg[T3_KEY_BYTES];   /* the layout as the argument carried it, handed on to the next program */
+
 /* The player's physical pad word as the original logs it (practice's key ring). */
+__attribute__((noinline,optimize("Os")))
 static uint16_t practice_bits(uint16_t mask) {
     uint16_t word=0;
     if(mask&SAT_PAD_UP)word|=0x1000u;
     if(mask&SAT_PAD_RIGHT)word|=0x2000u;
     if(mask&SAT_PAD_DOWN)word|=0x4000u;
     if(mask&SAT_PAD_LEFT)word|=0x8000u;
-    if(mask&SAT_PAD_X)word|=0x80u;
-    if(mask&SAT_PAD_Y)word|=0x10u;
-    if(mask&SAT_PAD_A)word|=0x40u;
-    if(mask&SAT_PAD_B)word|=0x20u;
+    const uint16_t attacks=t3_key_config_attacks(g_key_layout.action[0],mask);   /* player 1's layout */
+    if(attacks&T3_IN_LP)word|=0x80u;
+    if(attacks&T3_IN_RP)word|=0x10u;
+    if(attacks&T3_IN_LK)word|=0x40u;
+    if(attacks&T3_IN_RK)word|=0x20u;
     if(mask&SAT_PAD_Z)word|=0x100u;   /* the original's Select */
     return word;
 }
@@ -1337,6 +1344,7 @@ static void restart_program(uint8_t phase) {
 #if !defined(T3_BALL_PROGRAM)
     t3_game_options_pack(&g_options,arg+ARG_OPTIONS);
 #endif
+    __builtin_memcpy(arg+ARG_KEYS,g_key_arg,T3_KEY_BYTES);
 #if defined(T3_ADX_MUSIC)
     if(g_adx_on)t3_adx_music_stop();   /* the next program reads the drive through its own scheduler-free path */
 #endif
@@ -1502,6 +1510,7 @@ static void enter_fight_phase(void) {
     g_practice=1;t3_practice_menu_reset(&g_pmenu);t3_move_probe_set_practice(1u);
 #endif
 #else
+    t3_key_config_default(&g_key_layout);
     const uint8_t* arg=g_boot_arg;
     const uint32_t arg_bytes=boot_arg()?g_boot_arg_bytes:0u;
     const int restarted=arg_bytes==BOOT_ARG_BYTES || arg_bytes==BOOT_ARG_BYTES+sizeof g_team_handoff;
@@ -1516,6 +1525,8 @@ static void enter_fight_phase(void) {
 #if !defined(T3_BALL_PROGRAM)
         t3_game_options_unpack(arg+ARG_OPTIONS,&g_options);
 #endif
+        if(t3_key_config_unpack(arg+ARG_KEYS,&g_key_layout))__builtin_memcpy(g_key_arg,arg+ARG_KEYS,T3_KEY_BYTES);
+        else t3_key_config_default(&g_key_layout);
         __builtin_memcpy(g_seed,arg+ARG_SEED,sizeof g_seed);
         g_ladder=arg[ARG_LADDER];
         __builtin_memcpy(g_carry,arg+ARG_CARRY_WINS,sizeof g_carry);
@@ -1631,29 +1642,27 @@ static sat_result_t load_fight_stage(void) {
 }
 #endif
 
-static t3_input_t controller(const sat_pad_state_t* pad, int facing) {
+/* `player` 0 or 1 picks the layout and the STEP key's state; `first` is the batch's first tick (a press counts once). */
+__attribute__((noinline,optimize("Os")))
+static t3_input_t controller(const sat_pad_state_t* pad, int facing, unsigned player, unsigned first) {
     t3_input_t out = {0,0};
-    uint16_t mask, pressed;
+    uint16_t mask;
+    unsigned suppress;
     if (!pad->connected) return out;
     mask = pad->held;
-    pressed = pad->pressed;
-    if (mask & (facing > 0 ? SAT_PAD_RIGHT : SAT_PAD_LEFT))
-        out.held |= T3_IN_FORWARD;
-    if (mask & (facing > 0 ? SAT_PAD_LEFT : SAT_PAD_RIGHT))
-        out.held |= T3_IN_BACK;
-    if (mask & SAT_PAD_UP) out.held |= T3_IN_LEFT;
-    if (mask & SAT_PAD_DOWN) out.held |= T3_IN_RIGHT;
-    if (mask & SAT_PAD_L) out.held |= T3_IN_GUARD;
-    if (mask & SAT_PAD_R) out.held |= T3_IN_CROUCH;
-    if (mask & SAT_PAD_C) out.held |= T3_IN_JUMP;
-    if (mask & SAT_PAD_X) out.held |= T3_IN_LP;
-    if (mask & SAT_PAD_Y) out.held |= T3_IN_RP;
-    if (mask & SAT_PAD_A) out.held |= T3_IN_LK;
-    if (mask & SAT_PAD_B) out.held |= T3_IN_RK;
-    if (pressed & SAT_PAD_X) out.pressed |= T3_IN_LP;
-    if (pressed & SAT_PAD_Y) out.pressed |= T3_IN_RP;
-    if (pressed & SAT_PAD_A) out.pressed |= T3_IN_LK;
-    if (pressed & SAT_PAD_B) out.pressed |= T3_IN_RK;
+    out = t3_key_config_step(g_key_layout.action[player],&g_key_step[player],mask,pad->pressed,first,&suppress);
+    if (!suppress) {
+        if (mask & (facing > 0 ? SAT_PAD_RIGHT : SAT_PAD_LEFT))
+            out.held |= T3_IN_FORWARD;
+        if (mask & (facing > 0 ? SAT_PAD_LEFT : SAT_PAD_RIGHT))
+            out.held |= T3_IN_BACK;
+        if (mask & SAT_PAD_UP) out.held |= T3_IN_LEFT;
+        if (mask & SAT_PAD_DOWN) out.held |= T3_IN_RIGHT;
+    }
+    /* The port's own extras sit on buttons the layout leaves unused: guard on L, crouch on R, jump on C. */
+    if ((mask & SAT_PAD_L) && g_key_layout.action[player][6] == T3_KEY_NONE) out.held |= T3_IN_GUARD;
+    if ((mask & SAT_PAD_R) && g_key_layout.action[player][7] == T3_KEY_NONE) out.held |= T3_IN_CROUCH;
+    if ((mask & SAT_PAD_C) && g_key_layout.action[player][2] == T3_KEY_NONE) out.held |= T3_IN_JUMP;
     return out;
 }
 
@@ -1674,8 +1683,8 @@ sat_result_t t3_simulation_task_body(const void* input,uint32_t bytes,void* outp
     SLAVE_FRT_START(ticks_started);
     if(job->practice.on)t3_move_probe_practice_apply(&job->practice);
     for(uint32_t i=0;i<job->count;++i) {
-        t3_input_t p1=controller(&job->pads[0],view->fighters[0].facing);
-        t3_input_t p2=controller(&job->pads[1],view->fighters[1].facing);
+        t3_input_t p1=controller(&job->pads[0],view->fighters[0].facing,0u,!(job->first+i));
+        t3_input_t p2=controller(&job->pads[1],view->fighters[1].facing,1u,!(job->first+i));
         if(job->practice.on){p1=t3_move_probe_practice_p1(p1);p2=t3_move_probe_practice_p2(p2);}
         if(job->first+i) {p1.pressed=0;p2.pressed=0;}
 #if defined(T3_REPLAY_INPUT_TAPE)
@@ -3454,9 +3463,9 @@ int main(void) {
         }
 #else
         for (i = 0; i < ticks; ++i) {
-            t3_input_t p1 = controller(&pad0, g_game.fighters[0].facing);
+            t3_input_t p1 = controller(&pad0, g_game.fighters[0].facing, 0u, !i);
             t3_input_t p2 = pad1.connected ?
-                controller(&pad1, g_game.fighters[1].facing) :
+                controller(&pad1, g_game.fighters[1].facing, 1u, !i) :
                 (t3_move_probe_owned() ? (t3_input_t){0} : t3_cpu_input(&g_game, 1));
 #if defined(T3_ENABLE_PSX_OWNED_MATCH)
             /* Practice: the dummy is scripted unless TRAINING DUMMY says CONTROLLER (the second pad). */
