@@ -459,11 +459,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         # Gating is the default; -DT3_PARTICLE_GATED_PROJECTION=OFF keeps the original
         # projection in every image (the slow reference for comparisons).
         set(T3_PARTICLE_GATED_PROJECTION ON CACHE BOOL "Default from T3_PARTICLES")
-        # Candidate (the speed plan for special moves): the fighters keep the SDK
+        # The default since RC2 (the speed plan for special moves; the SAROO test read it fluid): the fighters keep the SDK
         # path and the particles are composed without the original projection or
         # the mixed OT. This costs the particles' ordering against the fighters;
         # the fighters keep their Gouraud lighting (T3_FIGHTER_LIGHTING).
-        option(T3_PARTICLE_PLAIN_COMPOSE "Candidate: particles without fighter projection or mixed OT (lighting stays)" OFF)
+        option(T3_PARTICLE_PLAIN_COMPOSE "Particles without fighter projection or mixed OT (lighting stays): the default since RC2, fluid special moves on the SAROO" ON)
         if(T3_PARTICLE_PLAIN_COMPOSE)
             foreach(_t3_option T3_ORIGINAL_FIGHTER_PROJECTION T3_ORIGINAL_FIGHTER_OT T3_MIXED_OT_DIAGNOSTIC
                     T3_PARTICLE_ORDERED_MASK_PROBE T3_PARTICLE_GENERAL_MASK_PROBE T3_MIXED_OT_LIVE_ENTRIES

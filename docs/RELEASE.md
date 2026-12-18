@@ -10,7 +10,8 @@ the fight; `BALL.BIN` now gets the fight library's PUBLIC definitions, because t
 `t3_psx_match_config_t` and the Ball program and library disagreed, which made every Ball fight panic); THEATER MODE (opening and
 endings, unlocked by the ten original clears); KEY CONFIGURATION (`key_config.{h,c}`, saved as `T3KEYS`); RECORDS and BACKUP MEMORY
 on OPTION MODE (`backup_copy.c`; the copy with a cartridge is untested); the Ball court's centre band is a scene face sorted with
-the fighters. Not in: DISPLAY ADJUST, WINNING AVERAGE, AUTO SAVE, full costume choice.
+the fighters; `T3_PARTICLE_PLAIN_COMPOSE` is ON by default (special moves without the original projection and mixed OT, the
+candidate the SAROO test read as fluid on 2026-12-16; the impact streaks that showed as crosses are left out). Not in: DISPLAY ADJUST, WINNING AVERAGE, AUTO SAVE, full costume choice.
 
 Checks: host `ctest` 138/138; the shipping disc links all programs (Ball `__bss_end` and the fight's below 0x060fce00). Frame rate was
 not re-measured after the Ball court change (8 more scene faces); the fight program's code did not change. Not run on a SAROO yet.
