@@ -634,8 +634,10 @@ static void box3(sat_fx16_t x, sat_fx16_t y, sat_fx16_t z,
 #if defined(T3_VDP2_FLOOR) && defined(T3_PSX_CAMERA) && !defined(T3_NATIVE_COMMANDS)
 static int32_t g_stage_input[3]; /* the world centre the image's camera was built around */
 #endif
-#if defined(T3_VDP2_FLOOR) && defined(T3_PSX_CAMERA) && !defined(T3_NATIVE_COMMANDS) && !defined(T3_PARTICLE_ORDERED_MASK_PROBE)
-/* Hit and guard sparks: a four-point flash at the defender, 6 images long. The
+#if defined(T3_VDP2_FLOOR) && defined(T3_PSX_CAMERA) && !defined(T3_NATIVE_COMMANDS) && !defined(T3_PARTICLE_ORDERED_MASK_PROBE) && \
+    !defined(T3_PARTICLE_PREPARE)
+/* A stand-in for builds without the original particles (T3_PARTICLE_PREPARE draws the real sparks; with the plain compose
+ * this cross showed over every hit). Hit and guard sparks: a four-point flash at the defender, 6 images long. The
  * original spawns effect sprites at the contact point (HitSpawnEffect,
  * FUN_80076F10); the flash sits on the hitting segment's end point. */
 enum { SPARK_IMAGES = 6 };

@@ -19,7 +19,7 @@ emulator are not included.
 
 WHAT IS NEW IN {version}
 - NO MORE SLOWDOWN ON SPECIAL MOVES: the power glows, sparks and flames are drawn on a cheaper path (they no longer
-  hide behind the fighters' bodies, and the tiny impact streaks are left out). The fighters keep their lighting.
+  hide behind the fighters' bodies; the tiny impact streaks and the old stand-in cross on each hit are gone). The fighters keep their lighting.
 - TEKKEN BALL FOR TWO PLAYERS: connect a second controller, press START on it at the character select, and each of you
   picks a fighter; the first to finish picks the ball. Both controllers keep their sides in the fight.
 - THEATER MODE: the opening and the arcade endings, unlocked by clearing the arcade with the ten original fighters.
