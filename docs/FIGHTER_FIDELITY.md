@@ -301,6 +301,8 @@ Not done, because each one needs work the port doesn't have yet
     that waits for the VDP1 (`sat_vdp1_vram_write`). Against 604 spare bytes of code, a 15 KB
     larger arena and a frame-rate rule, it is not built.
   The eyelid variants (4 and 5) show as geometry only.
+  **Decision (2026-12-18, the user):** both stay as a known limitation. Not to be attempted unless it can be
+  done with no frame-rate cost.
 
 All of them build on options that already measured as a loss, so they can
 only add cost.
