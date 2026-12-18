@@ -34,6 +34,7 @@ def main():
     parser.add_argument('--mode', choices=('arcade', 'vs'), default='vs')
     parser.add_argument('--frames', type=int, default=7000)
     parser.add_argument('--shots', type=int, nargs='*', default=[4000, 6500])
+    parser.add_argument('--probe-arg', action='append', default=[], help='extra probe argument, repeatable (--probe-arg=--layers --probe-arg=0x01)')
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     script = args.out / f'{args.mode}.devices'
@@ -44,6 +45,7 @@ def main():
            '--frames', str(args.frames), '--out', str(args.out / 'run.json'),
            '--port-device', '1:pad', '--port-device', '2:pad' if args.mode == 'vs' else '2:none',
            '--device-script', str(script)]
+    cmd += args.probe_arg
     for frame in args.shots:
         if frame < args.frames:
             cmd += ['--screenshot', f'{frame}:{args.out / f"{frame}.png"}']
