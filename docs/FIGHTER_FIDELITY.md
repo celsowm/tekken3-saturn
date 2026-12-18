@@ -238,8 +238,12 @@ Not done, because each one needs work the port doesn't have yet
   (the previous image's joint, the world floor test) has not been watched
   because such a build does not link. Gon (slot 42) and Ogre (slot 28) each have two
   attachment records, among 27 costume slots that have them.
-- **True Ogre's row 22:** it belongs to attachment part 19. The row's
-  channel 0 vertex variants still need implementation.
+- **True Ogre's row 22: done (2026-12-18)**, attachment part 19's channel 0 variants (two in use,
+  0 and 1). `ogre_command` also sets the hands' channel 0 target/rate (256 for shape 2, else 0)
+  and `t3_psx_wings_step` approaches it and takes `(current >> 7) - 1`, as `fighter_hands.gd`
+  does for True Ogre. `--hand-rows 2,19,20,22`; `__bss_end` 0x060fcba4; Mednafen as the wings
+  (segments 30.35 / 36.46, no cost). Ymir frames show nothing torn; the variant itself was not
+  singled out against the original.
 - **True Ogre's tail attachments (parts 18 and 19):** done. Joints 5 and 6 already swayed
   (`ogre_sway`, `psx_match.c`); the attachments take the next two slots of the same cycle
   (phases 2 and 3, the second one's first column scaled by `512 - first`), each placed with the

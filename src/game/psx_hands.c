@@ -80,5 +80,14 @@ void t3_psx_wings_step(t3_psx_hands_t* h,int air_free) {
             else h->wing_frame=0;
         }
     }
+    /* Channel 0 of True Ogre (row 22): current approaches target; variant (current >> 7) - 1. */
+    if(h->current[0]<h->target[0]) {
+        h->current[0]=s16(h->current[0]+h->rate[0]);
+        if(!(h->current[0]<h->target[0])){h->rate[0]=0;h->current[0]=h->target[0];}
+    } else if(h->target[0]<h->current[0]) {
+        h->current[0]=s16(h->current[0]-h->rate[0]);
+        if(!(h->target[0]<h->current[0])){h->rate[0]=0;h->current[0]=h->target[0];}
+    }
+    {const int v=h->current[0]>>7;h->variant[0]=(uint8_t)(v?v-1:0);}
     h->wing_variant=h->wing_phase?WING_BEAT[h->wing_frame]:WING_OPEN[h->wing_frame];
 }

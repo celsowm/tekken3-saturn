@@ -237,7 +237,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         # two characters alone and with the Master's skin share off only while one is actor 1.
         option(T3_FIGHTER_JAW_VARIANTS "Show the original jaw and eyelid poses of Gon, Kuma and Panda" ON)
         if(T3_FIGHTER_JAW_VARIANTS AND NOT T3_FIGHTER_HAND_VARIANTS)
-            set(_t3_pack_hands "--hand-variants --hand-rows 2,19,20")
+            set(_t3_pack_hands "--hand-variants --hand-rows 2,19,20,22")
         elseif(T3_FIGHTER_HAND_VARIANTS)
             set(_t3_pack_hands "--hand-variants")
         endif()

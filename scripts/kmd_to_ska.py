@@ -448,7 +448,7 @@ def face_tones(textures,face_textures,luts):
 # FighterHandPoses' channel per variant row (3dmk-models.md, vertex variants): channel 0 drives
 # part 16's hand, or the head (rows 19, 20) for Kuma, Panda and Gon; channel 1 part 12's hand.
 # True Ogre's rows 2 and 22 follow his wing frames and level channel, not shown here.
-VARIANT_CHANNELS={14:1,18:0,19:0,20:0,2:2} # channel 2: True Ogre's wing variant (row 2)
+VARIANT_CHANNELS={14:1,18:0,19:0,20:0,22:0,2:2} # channel 2: True Ogre's wing variant (row 2)
 HAND_VARIANTS=10 # channel values 0..0x206 select variants 0-9
 WING_VARIANTS=40 # the wing frame lists select variants 0-39
 

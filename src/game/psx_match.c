@@ -397,6 +397,10 @@ static void ogre_command(t3_psx_fighter_t* f,unsigned shape,int speed) {
     const int up=shape==2u || shape==3u;
     f->ogre_target=up?256:0;
     f->ogre_rate=(up?f->ogre_level<256:f->ogre_level>0)?(int16_t)rate:0;
+#if defined(T3_PSX_HAND_CHANNELS)
+    f->hands.target[0]=shape==2u?256:0; /* row 22's channel 0 (FighterHandPoses) */
+    f->hands.rate[0]=(int16_t)rate;
+#endif
 }
 static void ogre_events(t3_psx_fighter_t* f) {
     const unsigned hi=(unsigned)f->events.hand>>8u,lo=f->events.hand&0xFFu;
