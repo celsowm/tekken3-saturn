@@ -22,25 +22,37 @@ git submodule update --remote third_party/Tekken3Remake
 
 ## Current playable build
 
-The private Paul-versus-Law build uses both fighters' original models, motion
-banks, combat data, stage, HUD and sound from a locally supplied USA disc.
-It supports a second controller or a CPU opponent, rounds and KO replay. The
-latest verified gameplay gate and build instructions are in
-[docs/RELEASE.md](docs/RELEASE.md); presentation, performance, real-hardware
-and public-distribution qualification remain open. Historical prototype and
-research descriptions below do not describe every feature of that build.
+The current release candidate is **RC2** (`T3_VERSION` in `src/saturn/version.h`). It is built from a
+locally supplied USA disc and runs the original's game flow on a Sega Saturn: the whole roster with its
+original models, motion banks, combat data, stages, HUD and sound, plus:
 
-A cold boot opens with the LibSaturn logo movie and, when the disc carries it, the original's opening movie (START skips them),
-then the title. The fight loads behind the original's pre-fight VS screen, with the version and a
-LibSaturn credit in its bottom line. At the title, connect a second controller for two-player VS or
-leave port 2 empty to fight the CPU as Paul, then press START on controller 1.
-During a match, START resets it. The mixed-mode build is launched from
-`tekken3.cue` so that its stage music track is present.
+- **ARCADE MODE:** the ten-fight ladder, CONTINUE, the True Ogre scene, the ending movies, the ranking
+  screen with name entry, unlock progression and costumes ([docs/ARCADE_MODE.md](docs/ARCADE_MODE.md)).
+- **VS MODE** for two pads, **PRACTICE** ([docs/PRACTICE_MODE.md](docs/PRACTICE_MODE.md)), **TEAM BATTLE** ([docs/TEAM_BATTLE_RESULTS.md](docs/TEAM_BATTLE_RESULTS.md)),
+  **TEKKEN FORCE** ([docs/TEKKEN_FORCE_PLAN.md](docs/TEKKEN_FORCE_PLAN.md)) and **TEKKEN BALL** for one or two players
+  ([docs/TEKKEN_BALL_PLAN.md](docs/TEKKEN_BALL_PLAN.md)).
+- **THEATER MODE:** the opening and the endings, unlocked by the ten original clears.
+- **OPTION MODE:** GAME OPTION (nine settings, [docs/GAME_OPTION.md](docs/GAME_OPTION.md)), KEY CONFIGURATION
+  (thirteen actions per Saturn pad button, for both players), RECORDS, and BACKUP MEMORY, which copies the
+  game's records between the internal backup and a cartridge (the cartridge copy is untested).
+- The fight's pause menu (START: CANCEL, COMMAND, RESET; [docs/PAUSE_MENU.md](docs/PAUSE_MENU.md)).
 
-The generated Paul–Law disc contains retail data and is for local use; it is
-not a publishable itch.io download. A shareable release requires a suitable
-distribution method and the applicable rights. The adapted research code is
-also subject to the upstream noncommercial license described in [NOTICE.md](NOTICE.md).
+A cold boot opens with the LibSaturn logo movie and, when the disc carries it, the original's opening movie
+(START skips them), then the title. The fight loads behind the original's pre-fight VS screen, with the
+version and a LibSaturn credit in its bottom line. Leave port 2 empty to fight the CPU, or connect a second
+pad for two players. The mixed-mode build is launched from `tekken3.cue` so that its stage music is present.
+
+**Speed is the open problem.** On a physical Saturn with a SAROO the fight runs at about 15 to 17 images per
+second with the simulation at 60 ticks per second. The goal is 20 images per second, and later 30. The
+measurements, what was tried and the current plan are in [docs/REAL_HARDWARE.md](docs/REAL_HARDWARE.md) and
+[docs/PERF_PLAN_2026-12-19.md](docs/PERF_PLAN_2026-12-19.md). Some effects are left out on purpose where they
+cost frame rate (for example Gon's eyes); the notes list them. RC2 has not been run on a SAROO yet.
+Release notes and the checks behind each candidate: [docs/RELEASE.md](docs/RELEASE.md).
+
+The generated disc contains retail data and is for local use; it is not a publishable download. A shareable
+release requires a suitable distribution method and the applicable rights. The adapted research code is also
+subject to the upstream noncommercial license described in [NOTICE.md](NOTICE.md). The history below
+(milestone 0 onward) records how the port was built; it does not describe every feature of the current build.
 
 ## Milestone 0: executable foundation
 
@@ -275,6 +287,9 @@ The build compiles an original low-LOD articulated 24-joint SKA1 asset into the 
 Disc artifacts are generated in `build/saturn/disc/`. Firmware startup and boot layout are provided by LibSaturn; no Yaul or JO Engine build-tree dependency is introduced.
 
 ### Saturn controls
+
+These are the default buttons of the early prototype; the current build maps thirteen actions per pad
+button in OPTION MODE > KEY CONFIGURATION, for each player.
 
 D-pad LEFT/RIGHT: move away/toward the rival; UP/DOWN: sidestep.
 X: left punch, Y: right punch, A: left kick, B: right kick.
