@@ -1095,9 +1095,16 @@ static sat_result_t prepare_actors(int defer_skin) {
            t3_psx_skin_bridge(g_force_pose[i],g_force_parts_mask[i],a->joints)) {
             if(accessories)for(unsigned joint=T3_PSX_VISIBLE_PARTS;joint<T3_JOINT_COUNT;++joint) {
                 const uint16_t parent=a->asset->skeleton.joints[joint].parent;
-                if(parent==SAT_TRANSFORM3D_ROOT)a->joints[joint]=a->nodes[joint].local_matrix;
-                else if((st=sat_mat4_multiply(&a->joints[joint],&a->joints[parent],
-                                             &a->nodes[joint].local_matrix))!=SAT_OK)return st;
+                sat_affine3_t world;
+                if(parent==SAT_TRANSFORM3D_ROOT) {
+                    world=a->nodes[joint].local_matrix;
+                } else {
+                    sat_affine3_t parent_world;
+                    if((st=sat_affine3_from_mat4(&parent_world,&a->joints[parent]))!=SAT_OK)return st;
+                    if((st=sat_affine3_multiply(&world,&parent_world,
+                                                &a->nodes[joint].local_matrix))!=SAT_OK)return st;
+                }
+                if((st=sat_affine3_to_mat4(&a->joints[joint],&world))!=SAT_OK)return st;
             }
             g_skin_preview_applied[i]=1u;
             g_force_pose_ready[i]=1u;
