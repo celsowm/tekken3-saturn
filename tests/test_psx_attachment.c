@@ -26,7 +26,7 @@ int main(int argc,char** argv) {
     t3_psx_attachment_state_t st;
     t3_psx_matrix_t out;
     int16_t rest[3]={0,0,0};int32_t offset[3]={0,0,0};
-    t3_psx_joint_t joints[22];
+    t3_psx_joint_t joints[22]={0};
     if(t3_psx_attachment_update(0,&st,0,rest,joints,joints,offset,0,&out))return 1;
     if(argc<4){puts("no case file: refusal only");return 0;}
     {

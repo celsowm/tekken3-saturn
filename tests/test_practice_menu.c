@@ -47,14 +47,16 @@ int main(void){
     go_to(&m,T3_PM_ROW_ATTACK_DATA);t3_practice_menu_step(&m,T3_PM_RIGHT);assert(m.attack_data==0);
     go_to(&m,T3_PM_ROW_FREEZE_SIGNAL);t3_practice_menu_step(&m,T3_PM_LEFT);assert(m.freeze_signal==1);
     go_to(&m,T3_PM_ROW_REPLAY);
-    for(int i=0;i<4;++i)t3_practice_menu_step(&m,T3_PM_RIGHT);assert(m.replay_setting==4);                      /* MANUAL */
+    for(int i=0;i<4;++i)t3_practice_menu_step(&m,T3_PM_RIGHT);
+    assert(m.replay_setting==4);                                                                /* MANUAL */
     t3_practice_menu_step(&m,T3_PM_RIGHT);assert(m.replay_setting==0);                                          /* wraps */
     /* COMMAND LIST: opens with a button when the character has lines; the cursor wraps and pages by five. */
     m.command_count[0]=12;
     go_to(&m,T3_PM_ROW_COMMAND_LIST);t3_practice_menu_step(&m,T3_PM_OK);assert(m.command_open && m.command_cursor==0);
     t3_practice_menu_step(&m,T3_PM_UP);assert(m.command_cursor==11);
     assert(m.command_offset==-42);                                                           /* -64 eased by a third of it, plus a pixel */
-    for(int i=0;i<12;++i)t3_practice_menu_step(&m,0);assert(m.command_offset==0);              /* and out in a dozen frames */
+    for(int i=0;i<12;++i)t3_practice_menu_step(&m,0);
+    assert(m.command_offset==0);                                                             /* and out in a dozen frames */
     t3_practice_menu_step(&m,T3_PM_DOWN);assert(m.command_cursor==0 && m.command_offset==42);
     for(int i=0;i<12;++i)t3_practice_menu_step(&m,0);
     m.command_two=1;m.command_count[1]=7;m.pressed2=T3_PM_DOWN;                               /* the dummy's list (CONTROLLER) moves on pad 2 */

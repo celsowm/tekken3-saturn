@@ -91,7 +91,8 @@ int main(int argc,char** argv) {
             if(g.ring.head!=(int32_t)next[9+cp]){if(guide_bad<12)fprintf(stderr,"guide frame %u: head %d, original %ld\n",guide_frames+1,g.ring.head,next[9+cp]);bad=1;}
             for(unsigned i=0;i<50;++i)if(g.ring.word[i]!=(uint32_t)next[11+i]){if(guide_bad<12)fprintf(stderr,"guide frame %u: ring[%u] %08x, original %08lx\n",guide_frames+1,i,(unsigned)g.ring.word[i],(unsigned long)next[11+i]&0xFFFFFFFFul);bad=1;break;}
             if((prev[0]==T3_GUIDE_STAND||prev[0]==T3_GUIDE_PLAY||prev[0]==T3_GUIDE_REPLAY) && g.script!=(uint16_t)script_next){
-                if(guide_bad<12)fprintf(stderr,"guide frame %u: script %04x, original %04lx (state %ld)\n",guide_frames+1,g.script,(unsigned long)script_next&0xFFFF,prev[0]);bad=1;}
+                if(guide_bad<12)fprintf(stderr,"guide frame %u: script %04x, original %04lx (state %ld)\n",guide_frames+1,g.script,(unsigned long)script_next&0xFFFF,prev[0]);
+                bad=1;}
             guide_bad+=(unsigned)bad;++guide_frames;
         }
         if(gf)fclose(gf);
