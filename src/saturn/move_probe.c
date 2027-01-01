@@ -13,6 +13,9 @@ static uint16_t g_start_physical[2];
 static uint8_t g_rules_to_win=2u,g_rules_infinite,g_rules_guard;
 static uint16_t g_rules_round_frames=2400u;
 #endif
+/* Outside the DIVMOT block: the practice calls below exist in every build. */
+static uint8_t g_practice_clock;
+static t3_practice_state_t g_practice_state;
 #if defined(T3_LOCAL_DIVMOT_ENABLED)
 #include "t3_local_divmot.h"
 #if defined(T3_POSE_TRACE)
@@ -225,7 +228,6 @@ static void ai_clock(t3_psx_ai_game_t* ai,unsigned fighter,int after) {
 static uint8_t g_cpu_mask=2u,g_cpu_level=4u;
 static uint16_t g_cpu_difficulty=1u;
 #endif
-static uint8_t g_practice_clock;
 /* Tekken Ball (docs/TEKKEN_BALL_PLAN.md): the ball, its data (scripts/extract_ball_data.py's C source, when the build
  * has it) and the copy the renderer reads. The state is not part of the match, so the versus program is unchanged. */
 #include "ball_game.h"
@@ -250,7 +252,6 @@ static int32_t fight_max_health_q16(void) {
 /* COMBO TRAINING's combo tables: scripts/extract_practice_combos.py's C source, when the build has it. */
 extern const uint8_t t3_practice_combo_blob[] __attribute__((weak));
 extern const uint32_t t3_practice_combo_blob_size __attribute__((weak));
-static t3_practice_state_t g_practice_state;
 #if defined(T3_ENABLE_PSX_OWNED_MATCH)
 static t3_psx_match_t g_owned_match T3_HOT_WRAM;
 #if defined(T3_PSX_CAMERA) && defined(T3_LOCAL_EFFECT_TABLE_BYTES) && T3_LOCAL_EFFECT_TABLE_BYTES > 0
@@ -550,7 +551,7 @@ void t3_move_probe_reset(unsigned round) {
     if (!g_active) return;
     g_round=(uint8_t)round;
     t3_practice_data_reset(&g_practice_state.data);
-    g_practice_state.markers=(t3_practice_markers_t){{0},{0},0};
+    g_practice_state.markers=(t3_practice_markers_t){0};
     t3_practice_keys_reset(&g_practice_state.keys);
     /* A new match can load other fighters' part tables into the same buffers;
      * the once-per-table topology check must see them (psx_pose.h). */
@@ -1843,7 +1844,7 @@ const t3_practice_state_t* t3_move_probe_practice_state(void) {
 #if defined(T3_ENABLE_PSX_OWNED_MATCH)
 static const uint8_t* combo_blob(uint32_t* size) {
     *size=&t3_practice_combo_blob_size?t3_practice_combo_blob_size:0u;
-    return &t3_practice_combo_blob[0]?t3_practice_combo_blob:NULL;
+    return t3_practice_combo_blob;   /* a weak symbol: NULL when the build has none */
 }
 unsigned t3_move_probe_practice_combo_count(unsigned player) {
     uint32_t size;

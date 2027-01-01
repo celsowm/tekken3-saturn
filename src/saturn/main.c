@@ -1093,7 +1093,7 @@ extern const uint8_t t3_practice_command_blob[] __attribute__((weak));
 extern const uint32_t t3_practice_command_blob_size __attribute__((weak));
 static const uint8_t* command_blob(uint32_t* size) {
     *size=&t3_practice_command_blob_size?t3_practice_command_blob_size:0u;
-    return &t3_practice_command_blob[0]?t3_practice_command_blob:NULL;
+    return t3_practice_command_blob;   /* a weak symbol: NULL when the build has none */
 }
 #if defined(T3_PRACTICE_SELFTEST)
 static uint32_t g_selftest_frame;
@@ -1677,6 +1677,12 @@ static t3_input_t controller(const sat_pad_state_t* pad, int facing, unsigned pl
     return out;
 }
 
+#if defined(T3_POSE_HELPER)
+/* Between the Master's own stages while the Slave simulates: take a posted pose job (pose_helper.c). */
+#define T3_POSE_HELP() ((void)t3_pose_helper_serve())
+#else
+#define T3_POSE_HELP() ((void)0)
+#endif
 #if defined(T3_SLAVE_SIMULATION)
 extern sat_result_t t3_simulation_task_entry(const void*,uint32_t,void*,uint32_t,uint32_t*);
 sat_result_t t3_simulation_task_body(const void* input,uint32_t bytes,void* output,
@@ -1755,12 +1761,6 @@ static sat_result_t simulation_wait(sat_parallel_handle_t handle) {
 }
 #endif
 
-#if defined(T3_POSE_HELPER)
-/* Between the Master's own stages while the Slave simulates: take a posted pose job (pose_helper.c). */
-#define T3_POSE_HELP() ((void)t3_pose_helper_serve())
-#else
-#define T3_POSE_HELP() ((void)0)
-#endif
 #if defined(T3_POSE_HELPER) && !defined(T3_SLAVE_SIMULATION_POLL_TICKS)
 /* While the Slave runs its ticks the Master computes the pose jobs it posts
  * (pose_helper.c), then waits as sat_parallel_wait would. */
@@ -1962,6 +1962,7 @@ static void draw_hud(void) {
     /* HudRoundUpdate draws nothing while hud_shown (0x800AE6C8) is 0: Tekken Ball clears it from result frame 16 until its
      * deciding point's last replay ends, which hides the bars, timer, marks, names and mode line together */
     int ball_hidden=0;
+    (void)ball_hidden;   /* not every configuration reads it */
 #if defined(T3_ORIGINAL_HUD_BARS) && defined(T3_ENABLE_PSX_OWNED_MATCH)
 #if defined(T3_SLAVE_SIMULATION)
     const t3_psx_hud_bar_t* bars=g_image_hud_bars;
