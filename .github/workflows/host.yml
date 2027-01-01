@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: celsowm/libsaturn
-          ref: 1adb20ea
+          ref: b9117368
           path: .external/libsaturn
           persist-credentials: false
       - name: Install Python test dependencies
@@ -77,7 +77,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: celsowm/libsaturn
-          ref: 1adb20ea
+          ref: b9117368
           path: .external/libsaturn
           persist-credentials: false
       - uses: actions/setup-python@v5
