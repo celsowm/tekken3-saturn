@@ -54,7 +54,10 @@ def missing_features(disc):
     missing = [f'{name}: {what}' for name, what in REQUIRED.items() if not (iso_root / name).is_file()]
     # A measurement build carries the movies but its intro program does not play them.
     cache = disc.parent.parent / 'CMakeCache.txt'
-    if cache.is_file() and 'T3_TEST_SKIP_INTRO:BOOL=ON' in cache.read_text(errors='replace'):
+    config = cache.read_text(errors='replace') if cache.is_file() else ''
+    if 'T3_ARCADE_STAGES:BOOL=ON' in config and not (iso_root / 'CART.BIN').is_file():
+        missing.append('CART.BIN for the 4 MiB arcade edition')
+    if 'T3_TEST_SKIP_INTRO:BOOL=ON' in config:
         missing.append('the opening movies are skipped (-DT3_TEST_SKIP_INTRO=OFF)')
     return missing
 

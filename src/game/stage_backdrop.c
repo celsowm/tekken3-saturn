@@ -151,7 +151,7 @@ static void picture(const t3_stage_backdrop_t* b,const int32_t p[3],int32_t* col
     if(up>=(int64_t)rho*(TAN_LIMIT/ONE))tan=TAN_LIMIT;
     else if(up<=-(int64_t)rho*(TAN_LIMIT/ONE))tan=-TAN_LIMIT;
     else tan=rho?divide((int64_t)up*ONE,rho):0;
-    *column=angle*b->columns;
+    *column=angle*b->columns+b->column_bias;
     *row=mul16(b->tan_top-tan,b->rows_per_tan);
 }
 

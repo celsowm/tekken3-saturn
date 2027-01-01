@@ -287,14 +287,23 @@ def pack(number, box_half, back, shadow, ogre_level, floor_palette, floor, pictu
     return payload + floor + picture
 
 
-def pack_cells(number, box_half, back, shadow, ogre_level, floor_palette, floor, cells):
-    """Format version 4 (stage_format.h): the cylinder as cell names and characters."""
+def pack_cells(number, box_half, back, shadow, ogre_level, floor_palette, floor, cells,
+               version=None, floor_tile_units=None, source=None, floor_tile_units_y=None,
+               column_offset=0):
+    """Format version 4 (stage_format.h) or version 5 when `version` is 5: the cylinder as cell
+    names and characters."""
     import numpy as np
     chars, palette_of, names = cells['chars'], cells['palette_of'], cells['names']
     if len(chars) > MAX_CHARS or names.shape != (PANO_ROWS//8, PANO_COLUMNS//8) or len(floor) != FLOOR_W*FLOOR_H:
         raise ValueError('unexpected picture or floor size')
-    words = [int(FORMAT['MAGIC'], 16), int(FORMAT['CELL_VERSION']), number, box_half, back, shadow, ogre_level,
-             len(chars)]
+    version = int(FORMAT['CELL_VERSION']) if version is None else version
+    words = [int(FORMAT['MAGIC'], 16), version, number, box_half, back, shadow, ogre_level, len(chars)]
+    if version == int(FORMAT['ARCADE_VERSION']):
+        units_x = int(FORMAT['FLOOR_TILE_UNITS']) if floor_tile_units is None else int(floor_tile_units)
+        units_y = units_x if floor_tile_units_y is None else int(floor_tile_units_y)
+        words += [units_x,
+                  int(FORMAT['SOURCE_ARCADE']) if source is None else int(source),
+                  units_y, int(column_offset)]
     payload = struct.pack(f'>{len(words)}I', *words)
     payload += bytes(FLOOR_PALETTE_AT-len(payload))
     payload += struct.pack(f'>{len(floor_palette)}H', *floor_palette)

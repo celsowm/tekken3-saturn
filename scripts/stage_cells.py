@@ -162,7 +162,13 @@ def cell_picture(colour, columns, rows, max_chars):
     u_groups, u_dots = unique[:, 0].astype(np.int64), unique[:, 1:]
     blank = np.nonzero(~u_dots.any(1))[0]
     if len(blank) == 0:
-        raise ValueError('no transparent cell: the picture has no sky')
+        # A fully opaque picture (an arcade sky behind the scene): append one blank cell
+        # as character 0. No cell name refers to it, but the format reserves character 0
+        # as the transparent one.
+        unique = np.concatenate([unique, np.zeros((1, unique.shape[1]), dtype=unique.dtype)], axis=0)
+        count = np.concatenate([count, np.zeros(1, dtype=count.dtype)])
+        u_groups, u_dots = unique[:, 0].astype(np.int64), unique[:, 1:]
+        blank = np.nonzero(~u_dots.any(1))[0]
     # Merge down to the character limit (the blank cell stays and is character 0).
     if len(unique) > max_chars:
         weight = count.copy()

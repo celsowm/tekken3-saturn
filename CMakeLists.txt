@@ -691,6 +691,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         target_compile_definitions(tekken3_saturn PRIVATE T3_SHARE_ACTOR_RESOURCES=1)
     endif()
     set(T3_LOCAL_STAGES "" CACHE PATH "Private USA import containing the stage records in raw/ and SLUS_004.02")
+    set(T3_ARCADE_ROMS "" CACHE PATH "Private MAME tekken3 ROM set (directory or zip) for arcade-derived VDP2 stages 0-12")
+    option(T3_ARCADE_STAGES "Arcade stage edition with mandatory 4 MiB RAM cart; PS1 packs stay default" OFF)
+    # Older caches may still contain the former independent cart switch.
+    set(T3_ARCADE_CART "${T3_ARCADE_STAGES}" CACHE INTERNAL "Arcade stages require a 4 MiB cart")
     set(_t3_stage_default OFF)
     if(T3_LOCAL_STAGES)
         set(_t3_stage_default ON)
@@ -842,6 +846,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         endif()
     endif()
     option(T3_VDP2_FLOOR "Draw the private stages with NBG0 and RBG0" ${_t3_stage_default})
+    if(T3_ARCADE_STAGES AND NOT T3_VDP2_FLOOR)
+        message(FATAL_ERROR "T3_ARCADE_STAGES requires T3_VDP2_FLOOR")
+    endif()
     if(T3_VDP2_FLOOR)
         if(NOT T3_LOCAL_STAGES)
             message(FATAL_ERROR "T3_VDP2_FLOOR requires T3_LOCAL_STAGES")
@@ -850,6 +857,28 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
             message(FATAL_ERROR "Private stages require the original owned encounter and frame-on-submit presentation")
         endif()
         set(_t3_stage_gen "${CMAKE_BINARY_DIR}/generated/private_stage")
+        set(_t3_arcade_gen "${CMAKE_BINARY_DIR}/generated/private_stage_arcade")
+        set(_t3_arcade_rom_deps "")
+        if(T3_ARCADE_STAGES)
+            set(T3_CART_WARNING_IMAGE "${CMAKE_SOURCE_DIR}/assets/imported/arcade-cart/gon.jpeg"
+                CACHE FILEPATH "Private 4 MiB cart warning artwork")
+            if(EXISTS "${T3_CART_WARNING_IMAGE}")
+                set(_t3_warning "${_t3_arcade_gen}/GONCART.BIN")
+                add_custom_command(OUTPUT "${_t3_warning}"
+                    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/pack_cart_warning.py"
+                        "${T3_CART_WARNING_IMAGE}" "${_t3_warning}"
+                    DEPENDS "${CMAKE_SOURCE_DIR}/scripts/pack_cart_warning.py" "${T3_CART_WARNING_IMAGE}" VERBATIM)
+                list(APPEND _t3_stage_disc_files "${_t3_warning}")
+            endif()
+            if(NOT T3_ARCADE_ROMS)
+                message(FATAL_ERROR "T3_ARCADE_STAGES requires T3_ARCADE_ROMS")
+            endif()
+            if(IS_DIRECTORY "${T3_ARCADE_ROMS}")
+                file(GLOB _t3_arcade_rom_deps "${T3_ARCADE_ROMS}/*")
+            else()
+                set(_t3_arcade_rom_deps "${T3_ARCADE_ROMS}")
+            endif()
+        endif()
         # Stages on the disc. Each bake takes about two minutes, so each is its own build step.
         # A roster build takes every stage a fighter can choose (scripts/fighter_roster.py);
         # the fixed-pair test builds have no selection and use the first.
@@ -860,6 +889,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         endif()
         set(T3_STAGES "${_t3_stages_default}" CACHE STRING "Stage numbers baked onto the disc")
         set(_t3_stage_files "")
+        set(_t3_cart_files "")
+        set(_t3_cart_stages "")
         foreach(_t3_stage IN LISTS T3_STAGES)
             math(EXPR _t3_stage_arc "36+${_t3_stage}")
             math(EXPR _t3_stage_tmd "56+${_t3_stage}")
@@ -868,20 +899,71 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
             if(_t3_stage_digits EQUAL 1)
                 set(_t3_stage_name "0${_t3_stage}")
             endif()
-            add_custom_command(OUTPUT "${_t3_stage_gen}/STG${_t3_stage_name}.BIN"
-                COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/build_stage_packs.py"
-                    --source "${T3_LOCAL_STAGES}" --output "${_t3_stage_gen}"
-                    --stages "${_t3_stage}" --jobs 1
-                DEPENDS "${CMAKE_SOURCE_DIR}/scripts/build_stage_packs.py"
-                    "${CMAKE_SOURCE_DIR}/scripts/stage_cells.py"
-                    "${CMAKE_SOURCE_DIR}/scripts/panorama_raycast.py"
-                    "${CMAKE_SOURCE_DIR}/scripts/psx_character_textures.py"
-                    "${CMAKE_SOURCE_DIR}/src/game/stage_format.h"
-                    "${T3_LOCAL_STAGES}/raw/0${_t3_stage_arc}.bin" "${T3_LOCAL_STAGES}/raw/0${_t3_stage_tmd}.bin"
-                    "${T3_LOCAL_STAGES}/SLUS_004.02" VERBATIM)
-            list(APPEND _t3_stage_files "${_t3_stage_gen}/STG${_t3_stage_name}.BIN")
+            set(_t3_stage_out_dir "${_t3_stage_gen}")
+            set(_t3_stage_deps
+                "${T3_LOCAL_STAGES}/raw/0${_t3_stage_arc}.bin" "${T3_LOCAL_STAGES}/raw/0${_t3_stage_tmd}.bin"
+                "${T3_LOCAL_STAGES}/SLUS_004.02")
+            if(T3_ARCADE_STAGES AND _t3_stage LESS 13)
+                if(NOT _t3_stage EQUAL 7)
+                    list(APPEND _t3_cart_stages "${_t3_stage}")
+                    list(APPEND _t3_cart_files "${_t3_arcade_gen}/STG${_t3_stage_name}.BIN")
+                endif()
+                # Arcade-derived VDP2 stages 0-12; stages 13, 14 and the ball court stay PS1/current.
+                set(_t3_stage_out_dir "${_t3_arcade_gen}")
+                set(_t3_stage_deps "${T3_LOCAL_STAGES}/SLUS_004.02")
+                if(EXISTS "${T3_LOCAL_STAGES}/raw/0${_t3_stage_arc}.bin")
+                    list(APPEND _t3_stage_deps "${T3_LOCAL_STAGES}/raw/0${_t3_stage_arc}.bin")
+                endif()
+                add_custom_command(OUTPUT "${_t3_stage_out_dir}/STG${_t3_stage_name}.BIN"
+                    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/build_arcade_stage_packs.py"
+                        --roms "${T3_ARCADE_ROMS}" --output "${_t3_stage_out_dir}"
+                        --stages "${_t3_stage}" --source "${T3_LOCAL_STAGES}" --jobs 1
+                    DEPENDS "${CMAKE_SOURCE_DIR}/scripts/build_arcade_stage_packs.py"
+                        "${CMAKE_SOURCE_DIR}/scripts/arcade_raycast.py"
+                        "${CMAKE_SOURCE_DIR}/third_party/Tekken3Remake/tools/remake_import/arcade.py"
+                        "${CMAKE_SOURCE_DIR}/scripts/stage_cells.py"
+                        "${CMAKE_SOURCE_DIR}/scripts/build_stage_packs.py"
+                        "${CMAKE_SOURCE_DIR}/scripts/psx_character_textures.py"
+                        "${CMAKE_SOURCE_DIR}/src/game/stage_format.h"
+                        ${_t3_stage_deps} ${_t3_arcade_rom_deps} VERBATIM)
+            else()
+                add_custom_command(OUTPUT "${_t3_stage_out_dir}/STG${_t3_stage_name}.BIN"
+                    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/build_stage_packs.py"
+                        --source "${T3_LOCAL_STAGES}" --output "${_t3_stage_out_dir}"
+                        --stages "${_t3_stage}" --jobs 1
+                    DEPENDS "${CMAKE_SOURCE_DIR}/scripts/build_stage_packs.py"
+                        "${CMAKE_SOURCE_DIR}/scripts/stage_cells.py"
+                        "${CMAKE_SOURCE_DIR}/scripts/panorama_raycast.py"
+                        "${CMAKE_SOURCE_DIR}/scripts/psx_character_textures.py"
+                        "${CMAKE_SOURCE_DIR}/src/game/stage_format.h"
+                        ${_t3_stage_deps} VERBATIM)
+            endif()
+            if(NOT T3_ARCADE_STAGES OR _t3_stage GREATER_EQUAL 13)
+                list(APPEND _t3_stage_files "${_t3_stage_out_dir}/STG${_t3_stage_name}.BIN")
+            endif()
         endforeach()
         target_sources(tekken3_saturn PRIVATE src/saturn/stage_vdp2.c)
+        if(T3_ARCADE_STAGES)
+            if(NOT _t3_cart_stages)
+                message(FATAL_ERROR "T3_ARCADE_CART requires at least one reachable arcade stage")
+            endif()
+            list(JOIN _t3_cart_stages "," _t3_cart_list)
+            set(_t3_cart_file "${_t3_arcade_gen}/CART.BIN")
+            add_custom_command(OUTPUT "${_t3_cart_file}"
+                COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/build_arcade_cart.py"
+                    --input "${_t3_arcade_gen}" --output "${_t3_cart_file}" --stages "${_t3_cart_list}"
+                DEPENDS "${CMAKE_SOURCE_DIR}/scripts/build_arcade_cart.py" ${_t3_cart_files} VERBATIM)
+            list(APPEND _t3_stage_disc_files "${_t3_cart_file}")
+            target_sources(tekken3_saturn PRIVATE src/saturn/arcade_cart.c)
+            target_compile_definitions(tekken3_saturn PRIVATE T3_ARCADE_CART=1)
+            set_source_files_properties(src/saturn/arcade_cart.c PROPERTIES COMPILE_OPTIONS "-Os")
+            # Leave room for the CD ring reader and the full Master stack in High WRAM.
+            set_source_files_properties(src/game/practice_data.c src/game/practice_menu.c
+                src/game/practice_commands.c src/game/practice_guide.c src/game/practice_keys.c
+                src/game/practice_replay.c src/game/practice_dummy.c src/game/practice_signal.c
+                src/game/pause_menu.c src/game/game_options.c src/game/name_entry.c
+                src/game/run_records.c src/game/unlocks.c PROPERTIES COMPILE_OPTIONS "-Os")
+        endif()
         option(T3_PARTICLE_FIGHTER_OT "Experimental: preserve original fighter face OT metadata" OFF)
         if(T3_PARTICLE_FIGHTER_OT)
             if(NOT T3_LOCAL_KMD)
@@ -947,7 +1029,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         if(T3_STAGE_ADD_PROBE)
             target_compile_definitions(tekken3_saturn PRIVATE T3_STAGE_ADD_PROBE=1)
         endif()
-        target_include_directories(tekken3_saturn PRIVATE "${_t3_stage_gen}")
+        target_include_directories(tekken3_saturn PRIVATE "${_t3_stage_gen}" "${_t3_arcade_gen}")
         list(APPEND _t3_stage_disc_files ${_t3_stage_files})
         target_compile_definitions(tekken3_saturn PRIVATE T3_VDP2_FLOOR=1)
         option(T3_STAGE_BENCH_EVERY_FRAME "Profiling only: remap the stage layers every frame" OFF)
@@ -2060,6 +2142,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         endif()
         if(_t3_intro_movies)
             add_executable(tekken3_intro src/saturn/intro_main.c src/saturn/disc.c)
+            if(T3_ARCADE_STAGES)
+                target_sources(tekken3_intro PRIVATE src/saturn/arcade_cart.c)
+                target_compile_definitions(tekken3_intro PRIVATE T3_ARCADE_CART=1)
+            endif()
             target_include_directories(tekken3_intro PRIVATE src/saturn src/game)
             target_compile_options(tekken3_intro PRIVATE -Wall -Wextra -O2)
             option(T3_MOVIE_DIAGNOSTICS "Display movie packet integrity/transport report on Saturn after each clip (START advances)" OFF)
@@ -2598,6 +2684,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
             set_property(TARGET tekken3_fight_ball PROPERTY COMPILE_DEFINITIONS ${_t3_ball_lib_defs})
         endif()
         get_target_property(_t3_ball_sources tekken3_saturn SOURCES)
+        # The court uses STG19.BIN and Ball has its own tight High WRAM budget.
+        list(REMOVE_ITEM _t3_ball_sources src/saturn/arcade_cart.c)
         list(FILTER _t3_ball_sources EXCLUDE REGEX "practice_(icons|font|hud)\\.c$|practice-(commands|combos)\\.c$")
         # A replayed input fixture drives the versus program only; it would cost BALL.BIN High WRAM.
         list(FILTER _t3_ball_sources EXCLUDE REGEX "t3_private_input_tape\\.h$")
@@ -2627,6 +2715,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
             endif()
         endforeach()
         get_target_property(_t3_ball_defs tekken3_ball COMPILE_DEFINITIONS)
+        list(REMOVE_ITEM _t3_ball_defs T3_ARCADE_CART=1)
         list(REMOVE_ITEM _t3_ball_defs T3_REPLAY_INPUT_TAPE=1 T3_OGRE_SCENE=1)   # the Ogre scene is the arcade's
         list(REMOVE_ITEM _t3_ball_defs T3_KERNEL_VERIFY_FUZZ=1)
         list(REMOVE_ITEM _t3_ball_defs T3_FRAME_TIMELINE=1 T3_PC_SAMPLE=1)   # the timeline measures the versus fight only
@@ -3521,6 +3610,18 @@ else()
         target_link_libraries(test_stage_rules PRIVATE tekken3_fight)
         target_compile_options(test_stage_rules PRIVATE -Wall -Wextra -Werror)
         add_test(NAME stage_rules COMMAND test_stage_rules)
+        add_executable(test_stage_format tests/test_stage_format.c)
+        target_link_libraries(test_stage_format PRIVATE tekken3_fight)
+        target_compile_options(test_stage_format PRIVATE -Wall -Wextra -Werror)
+        add_test(NAME stage_format COMMAND test_stage_format)
+        if(EXISTS "${CMAKE_SOURCE_DIR}/../lib-saturn/src/hal/vdp2/nbg_logic.hpp")
+            enable_language(CXX)
+            add_executable(test_vdp2_stage_plan tests/test_vdp2_stage_plan.cpp)
+            target_include_directories(test_vdp2_stage_plan PRIVATE "${CMAKE_SOURCE_DIR}/../lib-saturn")
+            set_target_properties(test_vdp2_stage_plan PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+            target_compile_options(test_vdp2_stage_plan PRIVATE -Wall -Wextra -Werror)
+            add_test(NAME vdp2_stage_layer_plan COMMAND test_vdp2_stage_plan)
+        endif()
         # Line mapping on given cameras, for scripts/check_backdrop_mapping.py.
         add_executable(t3_stage_backdrop_eval tools/stage_backdrop_eval.c)
         target_link_libraries(t3_stage_backdrop_eval PRIVATE tekken3_fight)
@@ -3542,6 +3643,10 @@ else()
         set_tests_properties(ps1_private_kmd_face_ot PROPERTIES SKIP_RETURN_CODE 77)
         add_test(NAME private_stage_converter
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/test_stage_packs.py")
+        add_test(NAME arcade_stage_bake
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/test_arcade_stage_bake.py")
+        add_test(NAME arcade_cart
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/test_arcade_cart.py")
         add_test(NAME cold_motion_file_layout
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/test_cold_motion_file.py")
         add_test(NAME simulation_profile_accounting

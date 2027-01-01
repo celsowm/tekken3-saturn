@@ -28,6 +28,9 @@
 #include "practice_hud.h"
 #endif
 #include "fighter_light.h"
+#if defined(T3_ARCADE_CART)
+#include "arcade_cart.h"
+#endif
 #include "fight.h"
 #include "sim_profile.h"
 #include "frame_timeline.h"
@@ -1447,7 +1450,16 @@ static void ladder_step(const sat_pad_state_t* pad0,const sat_pad_state_t* pad1)
             ARCADE_SFX(0x4CC0);
             g_carry[0]=g_carry[1]=g_carry[2]=0;
             g_ladder&=(uint8_t)~LADDER_CARRY;
-            g_ladder|=LADDER_RETRY;   /* the original returns to the select screen first */
+            g_ladder|=LADDER_RETRY;
+#if defined(T3_ARCADE_CART)
+            /* modes.md: with character change off the same fight restarts.
+             * Keep the loaded fighters and stage and use the normal match reset. */
+            if(!g_options.character_change) {
+                g_continue_left=g_ladder_wait=0;
+                t3_move_probe_set_carry(0,0,0);
+                return;
+            }
+#endif
             restart_program(PHASE_SELECT);
         }
         unsigned cut=fields;
@@ -1638,17 +1650,34 @@ static sat_result_t start_fight_music(void) {
 #endif
 
 #if defined(T3_VDP2_FLOOR)
-static sat_result_t load_fight_stage(void) {
-#if defined(T3_FIGHTER_PACKS)
-    static const uint8_t home_stage[]=T3_ROSTER_STAGES;
-#if defined(T3_BALL_PROGRAM)
-    (void)home_stage;
-    return t3_stage_vdp2_load(19u,0,g_faces,sizeof g_faces);   /* the court (stage 19, STG19.BIN) */
+#if defined(T3_STAGE_SPLIT_PROBE)
+/* Elapsed milliseconds for cart setup, stage load and stage init. Keep
+ * the VS fade and the rest of the boot outside the measured intervals. */
+volatile uint32_t g_t3_stage_boot_ms[3];
+#define STAGE_BOOT_TIME(slot,call) do { \
+    const uint32_t started=sat_time_ms(); \
+    SAT_PANIC_IF_ERROR(call); \
+    g_t3_stage_boot_ms[slot]=sat_time_ms()-started; \
+} while(0)
 #else
-    return t3_stage_vdp2_load(home_stage[g_picks[t3_stage_side(g_demo)]],t3_stage_true_ogre(g_picks),g_faces,sizeof g_faces);
+#define STAGE_BOOT_TIME(slot,call) SAT_PANIC_IF_ERROR(call)
 #endif
+static unsigned fight_stage_number(void) {
+#if defined(T3_BALL_PROGRAM)
+    return 19u;
+#elif defined(T3_FIGHTER_PACKS)
+    static const uint8_t home_stage[]=T3_ROSTER_STAGES;
+    return home_stage[g_picks[t3_stage_side(g_demo)]];
 #else
-    return t3_stage_vdp2_load(0u,0,g_faces,sizeof g_faces);
+    return 0u;
+#endif
+}
+
+static sat_result_t load_fight_stage(void) {
+#if defined(T3_FIGHTER_PACKS) && !defined(T3_BALL_PROGRAM)
+    return t3_stage_vdp2_load(fight_stage_number(),t3_stage_true_ogre(g_picks),g_faces,sizeof g_faces);
+#else
+    return t3_stage_vdp2_load(fight_stage_number(),0,g_faces,sizeof g_faces);
 #endif
 }
 #endif
@@ -2980,6 +3009,20 @@ int main(void) {
 #if defined(T3_FIGHTER_PACKS)
     enter_fight_phase();
 #endif
+#if defined(T3_ARCADE_CART)
+#if defined(T3_STAGE_SPLIT_PROBE)
+    const uint32_t cart_started=sat_time_ms();
+#endif
+    if(t3_arcade_cart_prepare(fight_stage_number(),g_faces,sizeof g_faces)!=SAT_OK) {
+#if defined(T3_VS_SCREEN)
+        if(g_vs_resumed)SAT_PANIC_IF_ERROR(t3_vs_screen_finish());
+#endif
+        t3_arcade_cart_error(&g_hud);
+    }
+#if defined(T3_STAGE_SPLIT_PROBE)
+    g_t3_stage_boot_ms[0]=sat_time_ms()-cart_started;
+#endif
+#endif
     loading_frame(BOOT_MODEL, "MODEL DATA");
     SAT_PANIC_IF_ERROR(sat_scene_init(&g_scene,g_faces,g_keys,g_order,FACE_CAP));
 #if defined(T3_NATIVE_COMMANDS)
@@ -3052,8 +3095,8 @@ int main(void) {
 #endif
 #if defined(T3_VDP2_FLOOR) && !defined(T3_VS_SCREEN)
     loading_frame(BOOT_POSES, "STAGE");
-    SAT_PANIC_IF_ERROR(load_fight_stage());
-    SAT_PANIC_IF_ERROR(t3_stage_vdp2_init(g_faces,sizeof g_faces));
+    STAGE_BOOT_TIME(1,load_fight_stage());
+    STAGE_BOOT_TIME(2,t3_stage_vdp2_init(g_faces,sizeof g_faces));
 #endif
 #if defined(T3_ORIGINAL_HUD)
     SAT_PANIC_IF_ERROR(t3_original_hud_init(g_faces,sizeof g_faces));
@@ -3085,12 +3128,12 @@ int main(void) {
 #endif
 #if defined(T3_VS_SCREEN)
 #if defined(T3_VDP2_FLOOR)
-    SAT_PANIC_IF_ERROR(load_fight_stage());
+    STAGE_BOOT_TIME(1,load_fight_stage());
 #endif
     /* The stage takes over the layer and the palette bank once the screen has ended. */
     if(g_vs_resumed)SAT_PANIC_IF_ERROR(t3_vs_screen_finish());
 #if defined(T3_VDP2_FLOOR)
-    SAT_PANIC_IF_ERROR(t3_stage_vdp2_init(g_faces,sizeof g_faces));
+    STAGE_BOOT_TIME(2,t3_stage_vdp2_init(g_faces,sizeof g_faces));
 #endif
 #endif
 #if defined(T3_KERNEL_VERIFY_FUZZ)
@@ -3352,6 +3395,12 @@ int main(void) {
         }
 #endif
         const int practice_again=g_practice && g_game.match_done;
+#if defined(T3_ARCADE_CART) && defined(T3_FIGHTER_PACKS) && !defined(T3_BOOT_FIGHTER_0)
+        const int retry=(g_ladder&LADDER_RETRY)!=0;
+        g_ladder&=(uint8_t)~LADDER_RETRY;
+#else
+        const int retry=0;
+#endif
 #if defined(T3_BALL_PROGRAM)
         const int ball_reset=g_ball_reset;
         g_ball_reset=0;
@@ -3363,7 +3412,7 @@ int main(void) {
 #else
         const int survival_done=0;
 #endif
-        if (((pad0.pressed & SAT_PAD_START) || practice_again || ball_reset || survival_done)
+        if (((pad0.pressed & SAT_PAD_START) || practice_again || ball_reset || survival_done || retry)
 #if defined(T3_FIGHTER_PACKS) && !defined(T3_BOOT_FIGHTER_0)
             && !((g_menu_flags&(ARG_TEAM|ARG_BALL))==ARG_TEAM && g_game.match_done)
 #endif
@@ -3385,7 +3434,7 @@ int main(void) {
                 g_wins=step.wins;
                 restart_program(step.finished?PHASE_RESULT:PHASE_SELECT);
             }
-            if(g_game.match_done && !g_practice) {
+            if(g_game.match_done && !g_practice && !retry) {
                 arcade_advance(g_game.winner);
                 /* STAGE n counts wins, and FIGHT n in VS counts matches. */
                 if((g_game.winner==0 || pad1.connected) && g_wins<255u)++g_wins;

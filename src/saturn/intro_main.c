@@ -29,6 +29,9 @@
 #include "saturn/vdp2_color_offset.h"
 #include "saturn/video.h"
 #include "arcade_ladder.h"
+#if defined(T3_ARCADE_CART)
+#include "arcade_cart.h"
+#endif
 #include "boot_arg.h"
 #include "disc.h"
 #include "trace.h"
@@ -105,6 +108,14 @@ int main(void) {
     const sat_movie_play_options_t options = {SAT_PAD_START, FADE_IN_FIELDS, FADE_OUT_FIELDS, 0, T3_MOVIE_CPU_COPY, {0, 0}};
 
     SAT_PANIC_IF_ERROR(sat_init(&video));
+#if defined(T3_ARCADE_CART)
+    if(!t3_arcade_cart_probe()) {
+        sat_ascii_font_t font={0};
+        sat_hud_t hud={0};
+        SAT_PANIC_IF_ERROR(sat_hud_init_default(&hud,&font));
+        t3_arcade_cart_error(&hud);
+    }
+#endif
 #if defined(T3_NO_SCU_DMA)
     sat_dma_set_enabled(0);   /* TEMPORARY: a console test showed SCU DMA writes landing wrong */
 #endif

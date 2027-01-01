@@ -28,6 +28,7 @@ typedef struct {
     int32_t rows_per_tan;    /* rows per unit of tangent, 16.16 */
     uint16_t columns, rows;  /* picture size: columns wrap, rows clamp */
     uint16_t width, height;  /* screen size in dots */
+    int32_t column_bias;     /* 16.16 columns added to yaw 0 (0 for the PS1 bakes) */
 } t3_stage_backdrop_t;
 
 /* One line: the layer's horizontal scroll (picture column of screen dot 0),

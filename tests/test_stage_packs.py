@@ -161,6 +161,38 @@ class StageTests(unittest.TestCase):
         self.assertTrue(not capped['chars'][0].any())
         self.assertLess(int(capped['names'].max()),limit)
 
+    def test_cell_picture_opaque_gets_a_blank_character(self):
+        import numpy as np
+        import stage_cells
+        colour=np.full((stage.PANO_ROWS,stage.PANO_COLUMNS),0x8000|0x1f,dtype=np.int64)
+        colour[:, ::2]=0x8000|(31<<5)
+        got=stage_cells.cell_picture(colour,stage.PANO_COLUMNS,stage.PANO_ROWS,stage.MAX_CHARS)
+        self.assertTrue(not got['chars'][0].any(),'character 0 is the synthetic transparent cell')
+        self.assertTrue((got['names']>0).all(),'no name uses the unused blank character')
+
+    def test_v5_pack_layout(self):
+        import numpy as np
+        import stage_cells
+        cells=stage_cells.cell_picture(self.cylinder(),stage.PANO_COLUMNS,stage.PANO_ROWS,stage.MAX_CHARS)
+        floor=bytes(stage.FLOOR_W*stage.FLOOR_H)
+        out=stage.pack_cells(3,1200,0x8000,0x8123,39,[0,0x8001],floor,cells,
+                             version=int(stage.FORMAT['ARCADE_VERSION']),
+                             floor_tile_units=2500,source=int(stage.FORMAT['SOURCE_ARCADE']),
+                             floor_tile_units_y=3125,column_offset=1024)
+        chars=len(cells['chars'])
+        self.assertEqual(struct.unpack_from('>12I',out),
+                         (int(stage.FORMAT['MAGIC'],16),5,3,1200,0x8000,0x8123,39,chars,2500,1,3125,1024))
+        self.assertEqual(struct.unpack_from('>I',out,48)[0],0,'the rest of the head stays reserved zero')
+        self.assertEqual(len(out)%stage.HEAD_BYTES,0)
+        default_y=stage.pack_cells(3,1200,0x8000,0x8123,39,[0,0x8001],floor,cells,
+                                   version=int(stage.FORMAT['ARCADE_VERSION']),
+                                   floor_tile_units=2500,source=int(stage.FORMAT['SOURCE_ARCADE']))
+        self.assertEqual(struct.unpack_from('>3I',default_y,32),(2500,1,2500))
+        v4=stage.pack_cells(3,1200,0x8000,0x8123,39,[0,0x8001],floor,cells)
+        self.assertEqual(struct.unpack_from('>10I',v4)[:8],
+                         (int(stage.FORMAT['MAGIC'],16),4,3,1200,0x8000,0x8123,39,chars))
+        self.assertEqual(struct.unpack_from('>2I',v4,32),(0,0),'v4 reserved words stay zero')
+
     def test_cell_pack_layout(self):
         import numpy as np
         import stage_cells

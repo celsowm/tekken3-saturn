@@ -3011,6 +3011,9 @@ int main(void) {
     if((g_arg[ARG_LADDER]&(LADDER_ON|LADDER_RETRY))==(LADDER_ON|LADDER_RETRY) && !g_options.character_change) {
         /* CONTINUE with CHARACTER CHANGE AT CONTINUE off: the same fight starts again with the same fighters. */
         g_arg[ARG_LADDER]=LADDER_ON;
+#if defined(T3_VS_SCREEN)
+        vs_compose(&g_arg[ARG_PICK0],T3_VS_ARCADE,g_arg[ARG_STAGE]+1u);
+#endif
         g_arg[0]=PHASE_FIGHT;
         start_fight();
     } else select_flow(&g_arg[1],((g_arg[4]>>2)&3u)==T3_RUN_ARCADE && !(g_arg[4]&(ARG_PRACTICE|ARG_VERSUS)) &&

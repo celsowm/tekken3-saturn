@@ -215,3 +215,15 @@ separate and must not publish proprietary converted game assets.
 `scripts/extract_psx_stage_music.py` uses the pinned Tekken3Remake XA stream
 tables and media decoder. Required Notice: Copyright (c) 2026 n0madic.
 This adaptation is subject to PolyForm Noncommercial 1.0.0.
+
+`scripts/arcade_raycast.py`, `scripts/build_arcade_stage_packs.py` and
+`scripts/arcade_layer_budget.py` use the pinned Tekken3Remake arcade decoder
+(`tools/remake_import/arcade.py`) and adapt its sky, floor and texture rules,
+scene placement from `remake/presentation/stage/stage_view.gd` and the initial
+carousel pose from `tools/research/arcade_props_sim.py`. Required Notice:
+Copyright (c) 2026 n0madic. These adaptations are subject to PolyForm
+Noncommercial 1.0.0.
+
+The cart image builder `scripts/build_arcade_cart.py` and the Saturn loader
+`src/saturn/arcade_cart.c` use the hardware observations in
+`docs/RAM_CART_60FPS_STUDY.md`. The T3S1 layout is local to this project.

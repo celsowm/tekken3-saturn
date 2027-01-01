@@ -14,6 +14,9 @@
 #include "saturn/time.h"
 #endif
 #include "disc.h"
+#if defined(T3_ARCADE_CART)
+#include "arcade_cart.h"
+#endif
 #include "stage_backdrop.h"
 #if defined(T3_ORIGINAL_FIGHTER_PROJECTION) && !defined(T3_STAGE_NO_VIEWPORT_SHIFT)
 #include "psx_viewport.h"
@@ -138,6 +141,8 @@ static uint32_t g_last_swap_field;
  * [0] panorama lines, [1] line-table encode, [2] floor coefficients,
  * [3] rotation parameters, [4] prepared stages. Read from a save state. */
 volatile uint32_t g_t3_stage_split[5];
+/* Combined panorama/floor publishes and writes outside VBlank at either edge. */
+volatile uint32_t g_t3_stage_swaps[3];
 #define STAGE_SPLIT_START(name) const uint16_t name=sat_time_frc()
 #define STAGE_SPLIT_ADD(slot,name) (g_t3_stage_split[slot]+=(uint16_t)(sat_time_frc()-(name)))
 #define STAGE_SPLIT_COUNT() (++g_t3_stage_split[4])
@@ -412,7 +417,15 @@ sat_result_t t3_stage_particle_probe_prepare(const uint8_t* pattern,const uint16
 static t3_stage_backdrop_t g_cylinder={0,T3_STAGE_BAKE_HEIGHT,T3_STAGE_TAN_TOP,
     T3_STAGE_PANO_ROWS_PER_TAN,T3_STAGE_PANO_COLUMNS,T3_STAGE_PANO_ROWS,WIDTH,HEIGHT};
 static sat_cdfs_file_t g_file;
+#if defined(T3_ARCADE_CART)
+static uint8_t g_stage_from_cart;
+static uint32_t g_stage_cart_offset,g_stage_cart_size;
+#endif
 static uint16_t g_back,g_shadow,g_floor_level=128;
+/* Version 4 stages use 1,800 PS1 units per 64-dot floor tile; version 5 (arcade) carries
+ * both axes (x 2,500; some stages use a different y size to cover whole pattern periods). */
+static uint16_t g_floor_tile_units=T3_STAGE_FLOOR_TILE_UNITS;
+static uint16_t g_floor_tile_units_y=T3_STAGE_FLOOR_TILE_UNITS;
 
 static void copy_vram(uint32_t address,const void* source,uint32_t bytes) {
     volatile uint32_t* to=(volatile uint32_t*)(0x25E00000u+address);
@@ -476,6 +489,11 @@ static void publish(uint32_t serial,void* user) {
 #endif
     for(unsigned s=0;s<2;++s) {
         if(g_pending[s]!=serial)continue;
+#if defined(T3_STAGE_SPLIT_PROBE)
+        const volatile uint16_t* const blank_status=(const volatile uint16_t*)0x25f80004u;
+        ++g_t3_stage_swaps[0];
+        if(!(*blank_status&8u))++g_t3_stage_swaps[1];
+#endif
 #if defined(T3_PARTICLE_PUBLISH_AUDIT)
         audit_stage=1;
 #endif
@@ -488,6 +506,9 @@ static void publish(uint32_t serial,void* user) {
          * entries, but VDP2 consumes only one coefficient per display line. */
         copy_vram(COEFFICIENT_A,g_tables[s].coefficients,HEIGHT*sizeof g_tables[s].coefficients[0]);
         copy_vram(PARAM_A,g_tables[s].params,sizeof g_tables[s].params);
+#if defined(T3_STAGE_SPLIT_PROBE)
+        if(!(*blank_status&8u))++g_t3_stage_swaps[2];
+#endif
         g_pending[s]=0;
         ++g_t3_vdp2_floor_updates;
     }
@@ -506,6 +527,12 @@ static void publish(uint32_t serial,void* user) {
 }
 
 static sat_result_t read_part(const sat_cdfs_file_t* file,uint32_t at,uint16_t* out,uint32_t bytes) {
+#if defined(T3_ARCADE_CART)
+    if(g_stage_from_cart) {
+        if(at>g_stage_cart_size || bytes>g_stage_cart_size-at)return SAT_ERR_IO;
+        return t3_arcade_cart_read(g_stage_cart_offset+at,out,bytes);
+    }
+#endif
     uint32_t read=0;
     const sat_result_t st=sat_cdfs_read_at(g_volume,file,at,out,bytes,&read);
     return st!=SAT_OK?st:read==bytes?SAT_OK:SAT_ERR_IO;
@@ -571,10 +598,21 @@ sat_result_t t3_stage_vdp2_load(unsigned stage,int true_ogre,void* scratch,uint3
     g_t3_stage_boot_step=1;
     if((st=t3_disc_volume(&g_volume))!=SAT_OK)return st;
     g_t3_stage_boot_step=4;
-    if((st=sat_cdfs_lookup(g_volume,name,&g_file))!=SAT_OK)return st;
+#if defined(T3_ARCADE_CART)
+    g_stage_from_cart=stage<13u;
+    if(g_stage_from_cart) {
+        SAT_TRY(t3_arcade_cart_stage_info(stage,&g_stage_cart_offset,&g_stage_cart_size));
+    } else
+#endif
+    {
+        SAT_TRY(sat_cdfs_lookup(g_volume,name,&g_file));
+    }
     g_t3_stage_boot_step=5;
     if((st=read_part(&g_file,0,g_load_words,T3_STAGE_HEAD_BYTES))!=SAT_OK)return st;
     /* Tekken Ball's court (stage 19) is a bitmap strip; the fight stages are cells. */
+    uint32_t floor_tile_units=T3_STAGE_FLOOR_TILE_UNITS;
+    uint32_t floor_tile_units_y=T3_STAGE_FLOOR_TILE_UNITS;
+    uint32_t column_offset=0;
 #if defined(T3_BALL_PROGRAM)
     if(stage!=19u)return SAT_ERR_UNSUPPORTED;
     if(g_file.size!=T3_STAGE_FILE_BYTES || head_word(T3_STAGE_WORD_VERSION)!=T3_STAGE_VERSION)return SAT_ERR_VERSION;
@@ -583,13 +621,31 @@ sat_result_t t3_stage_vdp2_load(unsigned stage,int true_ogre,void* scratch,uint3
     if(stage==19u) {
         if(g_file.size!=T3_STAGE_FILE_BYTES || head_word(T3_STAGE_WORD_VERSION)!=T3_STAGE_VERSION)return SAT_ERR_VERSION;
     } else {
+        const uint32_t version=head_word(T3_STAGE_WORD_VERSION);
         chars=head_word(T3_STAGE_WORD_CHARS);
-        if(head_word(T3_STAGE_WORD_VERSION)!=T3_STAGE_CELL_VERSION || !chars || chars>T3_STAGE_MAX_CHARS ||
-           g_file.size!=T3_STAGE_CHARS_AT+((chars*32u+T3_STAGE_HEAD_BYTES-1u)/T3_STAGE_HEAD_BYTES)*T3_STAGE_HEAD_BYTES)
+#if defined(T3_ARCADE_CART)
+        const uint32_t stage_size=g_stage_from_cart?g_stage_cart_size:g_file.size;
+#else
+        const uint32_t stage_size=g_file.size;
+#endif
+        if((version!=T3_STAGE_CELL_VERSION && version!=T3_STAGE_ARCADE_VERSION) || !chars || chars>T3_STAGE_MAX_CHARS ||
+           stage_size!=T3_STAGE_CHARS_AT+((chars*32u+T3_STAGE_HEAD_BYTES-1u)/T3_STAGE_HEAD_BYTES)*T3_STAGE_HEAD_BYTES)
             return SAT_ERR_VERSION;
+        if(version==T3_STAGE_ARCADE_VERSION) {
+            floor_tile_units=head_word(T3_STAGE_WORD_FLOOR_TILE_UNITS);
+            floor_tile_units_y=head_word(T3_STAGE_WORD_FLOOR_TILE_UNITS_Y);
+            if(!floor_tile_units_y)floor_tile_units_y=floor_tile_units;
+            column_offset=head_word(T3_STAGE_WORD_COLUMN_OFFSET);
+            if(!floor_tile_units || floor_tile_units>8192u ||
+               !floor_tile_units_y || floor_tile_units_y>8192u ||
+               column_offset>=T3_STAGE_PANO_COLUMNS)return SAT_ERR_VERSION;
+        }
     }
 #endif
     if(head_word(T3_STAGE_WORD_MAGIC)!=T3_STAGE_MAGIC || head_word(T3_STAGE_WORD_NUMBER)!=stage)return SAT_ERR_VERSION;
+    g_floor_tile_units=(uint16_t)floor_tile_units;
+    g_floor_tile_units_y=(uint16_t)floor_tile_units_y;
+    g_cylinder.column_bias=(int32_t)(column_offset<<16);
     g_cylinder.box_half=(int32_t)head_word(T3_STAGE_WORD_BOX_HALF);
     g_strip=stage==19u;g_valid=0;     /* Tekken Ball's court: a flat strip, no walls */
     g_back=(uint16_t)head_word(T3_STAGE_WORD_BACK);
@@ -826,17 +882,26 @@ sat_result_t t3_stage_vdp2_prepare(const sat_camera3d_t* camera,int32_t center_x
         g_nbg[g_slot][3]=line_word(step,0x7u);
     }
     STAGE_SPLIT_ADD(1,lines_started);
-    /* A floor tile is 64 dots and 1,800 PS1 units. The skin's world is 96 fx16
-     * per PS1 unit around the fighters' centre, x and -z. The bitmap's repeat
-     * differs per axis, so the map position wraps below, not through `period`. */
-    sat_vdp2_floor_t floor={WIDTH,HEIGHT,0,(int32_t)((int64_t)64*65536*65536/(1800*96)),
-        (int32_t)(((int64_t)center_x*64*SAT_FX16_ONE/1800)%(T3_STAGE_FLOOR_W*SAT_FX16_ONE)),
-        -(int32_t)(((int64_t)center_z*64*SAT_FX16_ONE/1800)%(T3_STAGE_FLOOR_H*SAT_FX16_ONE)),0,
+    /* A floor tile is 64 dots and g_floor_tile_units PS1 units (1,800 in version 4,
+     * 2,500 for arcade stages). The skin's world is 96 fx16 per PS1 unit around the
+     * fighters' centre, x and -z. The bitmap's repeat differs per axis, so the map
+     * position wraps below, not through `period`. */
+    const uint32_t tile_units=(uint32_t)g_floor_tile_units;
+    const uint32_t tile_units_y=(uint32_t)g_floor_tile_units_y;
+    sat_vdp2_floor_t floor={WIDTH,HEIGHT,0,t3_stage_floor_density(tile_units),
+        t3_stage_floor_origin(center_x,tile_units,T3_STAGE_FLOOR_W*SAT_FX16_ONE),
+        -t3_stage_floor_origin(center_z,tile_units_y,T3_STAGE_FLOOR_H*SAT_FX16_ONE),0,
 #if defined(T3_BALL_PROGRAM)
         0,1};
 #else
         g_strip?0:g_wall_depth,1};
 #endif
+    /* The VDP2 floor bitmap's x density is 64 dots per tile_units; the axes
+     * scale gives y its own tile size (the map is still 512 x 256 dots). */
+    if(tile_units_y!=tile_units) {
+        floor.axes[0]=(sat_fx16_t)SAT_FX16_ONE;
+        floor.axes[3]=(sat_fx16_t)t3_stage_floor_y_scale(tile_units,tile_units_y);
+    }
 #if defined(T3_STAGE_ORIGINAL_VERTICAL_PROBE)
     /* Generate a 228-line virtual view, then display lines 4..227. Its
      * center is 114-4=110 and the original 240-line half-height becomes
