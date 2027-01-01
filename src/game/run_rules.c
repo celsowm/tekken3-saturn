@@ -38,8 +38,8 @@ t3_survival_pick_t t3_survival_pick(t3_survival_t* run,unsigned wins,unsigned fr
 }
 
 uint8_t t3_survival_level(unsigned wins) {
-    if(wins && wins%10u==0)return 0u;
-    return wins<5u?2u:wins<10u?3u:wins<20u?5u:6u;
+    if(wins>=50u)return wins%10u?6u:0u;
+    return wins<5u?2u:wins<10u?3u:5u;
 }
 
 uint8_t t3_time_attack_level(unsigned wins) {

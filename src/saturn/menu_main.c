@@ -1993,7 +1993,7 @@ static void survival_pick(void) {
     const t3_survival_pick_t pick=t3_survival_pick(&g_survival,g_arg[ARG_WINS],parity);
     g_survival.frame_parity=parity;
     g_arg[ARG_PICK1]=pick.character;
-    g_survival_costume=pick.costume;
+    g_survival_costume=t3_survival_costume(pick,g_arg[ARG_PICK0],g_costume);
 }
 
 static void select_flow(uint8_t picks[2],int ladder,int force) {

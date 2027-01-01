@@ -8,11 +8,16 @@ static int g_failed;
 #define CHECK(c) do{if(!(c)){printf("failed line %d: %s\n",__LINE__,#c);g_failed=1;}}while(0)
 
 int main(void) {
-    /* Survival: the level climbs with the wins and every tenth win is level 0. */
+    /* Survival: the level climbs with the wins; level 0 on every tenth win starts at 50. */
     CHECK(t3_survival_level(0)==2 && t3_survival_level(4)==2);
     CHECK(t3_survival_level(5)==3 && t3_survival_level(9)==3);
-    CHECK(t3_survival_level(10)==0 && t3_survival_level(11)==5 && t3_survival_level(20)==0);
-    CHECK(t3_survival_level(21)==6);
+    CHECK(t3_survival_level(10)==5 && t3_survival_level(20)==5 && t3_survival_level(49)==5);
+    CHECK(t3_survival_level(50)==0 && t3_survival_level(51)==6 && t3_survival_level(60)==0);
+    /* A mirror match never puts the same costume on both sides. */
+    CHECK(t3_survival_costume((t3_survival_pick_t){4,0},4u,0u)==1u);
+    CHECK(t3_survival_costume((t3_survival_pick_t){4,1},4u,1u)==0u);
+    CHECK(t3_survival_costume((t3_survival_pick_t){4,0},4u,2u)==0u);
+    CHECK(t3_survival_costume((t3_survival_pick_t){4,1},3u,1u)==1u);
     /* A fresh run draws from the original ten, then expands its pool. The last
      * four stay out of the draw even after the least-met window opens up. */
     t3_survival_t run;

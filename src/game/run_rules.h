@@ -30,7 +30,13 @@ typedef struct {
 void t3_survival_start(t3_survival_t* run,uint32_t seed);
 t3_survival_pick_t t3_survival_pick(t3_survival_t* run,unsigned wins,unsigned frame_counter);
 
-/* Survival's CPU level from the wins: the middle of each range, level 0 on every tenth win. */
+/* FUN_8004F3CC: in a mirror match the CPU, which chose later, changes costume. */
+static inline uint8_t t3_survival_costume(t3_survival_pick_t pick,unsigned player,unsigned player_costume) {
+    if(pick.character!=player || pick.costume!=player_costume)return pick.costume;
+    return (uint8_t)(pick.costume^1u);
+}
+
+/* Survival's CPU level from the wins: the middle of each range, and from 50 wins level 0 on every tenth. */
 uint8_t t3_survival_level(unsigned wins);
 /* Time attack: the arcade ladder's levels 4-7, rising every three wins. */
 uint8_t t3_time_attack_level(unsigned wins);
