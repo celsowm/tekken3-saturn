@@ -12,6 +12,24 @@ typedef struct {
     uint8_t finished;       /* the run is over: show the result, otherwise pick the next opponent */
 } t3_run_step_t;
 
+/* FUN_800B2B98 (modes.md). The run hands this history between menu and fight.
+ * Counts and wins are bytes to fit the sat_exec argument, so they saturate at 255.
+ * frame_parity keeps the original global frame counter's parity across the
+ * menu and fight programs, which are separate sat_exec images. */
+typedef struct {
+    uint32_t seed;
+    uint8_t met[21];
+    uint8_t recent[4];
+    uint8_t frame_parity;
+} t3_survival_t;
+
+typedef struct {
+    uint8_t character,costume;
+} t3_survival_pick_t;
+
+void t3_survival_start(t3_survival_t* run,uint32_t seed);
+t3_survival_pick_t t3_survival_pick(t3_survival_t* run,unsigned wins,unsigned frame_counter);
+
 /* Survival's CPU level from the wins: the middle of each range, level 0 on every tenth win. */
 uint8_t t3_survival_level(unsigned wins);
 /* Time attack: the arcade ladder's levels 4-7, rising every three wins. */

@@ -25,7 +25,7 @@ static uint16_t* g_row;
 static sat_result_t read_part(const char* name,uint32_t offset,void* out,uint32_t bytes) {
     sat_cdfs_file_t file;
     uint32_t read=0;
-    SAT_TRY(sat_cdfs_lookup(g_volume,name,&file));
+    SAT_TRY(t3_menu_lookup(name,&file));
     if(offset+bytes>file.size)return SAT_ERR_IO;
     SAT_TRY(sat_cdfs_read_at(g_volume,&file,offset,out,bytes,&read));
     return read==bytes?SAT_OK:SAT_ERR_IO;

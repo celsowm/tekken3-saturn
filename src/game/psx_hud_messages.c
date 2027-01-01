@@ -26,6 +26,7 @@ unsigned t3_psx_hud_messages(const t3_psx_hud_messages_t* f,t3_psx_hud_message_t
     }
     if(f->state==T3_ROUND_INTRO && f->frame!=0) {
         if(f->team)message(&out[count++],"TEAM BATTLE",8,2,63,112);
+        else if(f->survival)message(&out[count++],"SURVIVAL BATTLE",8,2,19,112);
         else if(f->practice)message(&out[count++],"PRACTICE MODE",8,2,41,112);
         else if(f->max_rounds<=f->played)message(&out[count++],"FINAL ROUND",8,2,63,112);
         else if(f->frame>=(f->played==1?61:1)) {

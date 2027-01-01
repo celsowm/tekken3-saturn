@@ -20,6 +20,8 @@ implementation of Tekken3Remake.
   of ArcadeBuildLadder and its `x·5 + 1` draws, from `docs/research/code/modes.md`; the costume
   pick, the opponents' costume and the costume endings in `src/game/arcade_ladder.h`, from
   `docs/research/code/modes.md` and `docs/research/formats/sound-and-video.md` "Movie table"),
+  `src/game/run_rules.c` (Survival level and opponent selection from `docs/research/code/modes.md`
+  and `tools/research/screens_sim.py`, FUN_800B2B98),
   `src/game/team_fill.c` (team selection from `tools/research/screens_sim.py`,
   FUN_800B2724), `src/game/team_battle.c` (team progression and health
   recovery from `remake/core/game/mode_rules.gd` and `remake/core/fight/round_flow.gd`),

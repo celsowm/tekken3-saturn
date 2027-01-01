@@ -101,13 +101,16 @@ static uint8_t g_port_cache[SILHOUETTE+1][PORT_FILE] __attribute__((section(".wr
 static uint8_t g_arg[BOOT_ARG_BYTES]={PHASE_SELECT,0,1};
 static t3_game_options_t g_options;   /* GAME OPTION: loaded from the backup, sent to each fight in g_arg */
 static t3_key_config_t g_keys_cfg;    /* KEY CONFIGURATION: the same */
-/* The arcade ladder player's costume: g_arg holds bare ids, and start_program adds the costumes (boot_arg.h). */
+/* The player's costume: g_arg holds bare ids, and start_program adds the costumes (boot_arg.h). */
 static uint8_t g_costume;
 /* The unlocked characters and the arcade statistics (unlocks.h), read from the internal backup at start-up. */
 static t3_unlocks_t g_unlocks;
 static void unlocks_store(void);
 static uint8_t g_ball_played;   /* the first Tekken Ball game has been played: Gon can be met in arcade fights 5-8 */
 static t3_team_handoff_t g_team_handoff;
+static t3_survival_t g_survival;
+static uint8_t g_survival_costume;
+_Static_assert(BOOT_ARG_BYTES+sizeof(t3_survival_t)<=SAT_EXEC_ARG_MAX,"Survival state fits the sat_exec argument");
 
 static void team_handoff_init(const t3_team_data_t* team) {
     g_team_handoff=(t3_team_handoff_t){0};
@@ -124,7 +127,7 @@ static unsigned w555(unsigned r,unsigned g,unsigned b) {return 0x8000u|r|(g<<5)|
 static sat_result_t read_file(const char* name,uint32_t offset,void* dst,uint32_t bytes) {
     sat_cdfs_file_t file;
     uint32_t read=0;
-    SAT_TRY(sat_cdfs_lookup(g_volume,name,&file));
+    SAT_TRY(t3_menu_lookup(name,&file));
     if(offset+bytes>file.size)return SAT_ERR_IO;
     SAT_TRY(sat_cdfs_read_at(g_volume,&file,offset,dst,bytes,&read));
     return read==bytes?SAT_OK:SAT_ERR_IO;
@@ -166,7 +169,7 @@ static void init_fonts(void) {
         }
 }
 
-static void init_video(void) {
+static void init_video(int only_vs) {
     sat_video_config_t video={DISPLAY_W,SCREEN_H,SAT_VIDEO_AUTO,0};
     sat_vdp2_layer_config_t layer;
     SAT_PANIC_IF_ERROR(sat_init(&video));
@@ -177,6 +180,8 @@ static void init_video(void) {
     (void)sat_vdp2_layers_commit();
     SAT_PANIC_IF_ERROR(sat_begin_frame());
     SAT_PANIC_IF_ERROR(sat_end_frame());
+    /* A returning Survival run needs only the VS screen. */
+    if(only_vs)return;
     sprite_palette();
     init_fonts();
     SAT_PANIC_IF_ERROR(sat_vdp2_palette_upload(g_pal,256,SPR_BANK*256));
@@ -286,7 +291,7 @@ static void diag_audio(void) {
 static void init_sfx(void) {
     uint8_t* const data=g_io;
     sat_cdfs_file_t file;
-    if(sat_cdfs_lookup(g_volume,"MENUSFX.BIN",&file)!=SAT_OK || file.size>sizeof g_io)return;
+    if(t3_menu_lookup("MENUSFX.BIN",&file)!=SAT_OK || file.size>sizeof g_io)return;
     if(read_file("MENUSFX.BIN",0,data,file.size)!=SAT_OK || sat_audio_init()!=SAT_OK)return;
     for(unsigned i=0;i<SFX_COUNT;++i) {
         const uint32_t* row=(const uint32_t*)(data+12*i);       /* offset, samples, rate */
@@ -315,33 +320,32 @@ static void team_vs_overlay(void);
 static void start_program(const char* program) {
     t3_game_options_pack(&g_options,g_arg+ARG_OPTIONS);   /* the fight reads GAME OPTION from the argument */
     t3_key_config_pack(&g_keys_cfg,g_arg+ARG_KEYS);       /* and KEY CONFIGURATION */
-    if((g_arg[ARG_FLAGS]&(ARG_TEAM|ARG_BALL))==ARG_TEAM) {
-        uint8_t packet[BOOT_ARG_BYTES+sizeof g_team_handoff];
-        __builtin_memcpy(packet,g_arg,BOOT_ARG_BYTES);
-        __builtin_memcpy(packet+BOOT_ARG_BYTES,&g_team_handoff,sizeof g_team_handoff);
-#if defined(T3_VS_SCREEN)
-        team_vs_overlay();
-        SAT_PANIC_IF_ERROR(sat_vdp2_layer_set_enabled(SAT_VDP2_NBG1,0));
-        SAT_PANIC_IF_ERROR(t3_vs_screen_present());
-        fade(0);
-        SAT_PANIC_IF_ERROR(sat_wait_vblank());
-        SAT_PANIC_IF_ERROR(sat_exec_keep_display(g_volume,program,packet,sizeof packet));
-#else
-        SAT_PANIC_IF_ERROR(sat_exec(g_volume,program,packet,sizeof packet));
-#endif
-    }
-    if((g_arg[ARG_LADDER]&(LADDER_ON|LADDER_CHALLENGE))==LADDER_ON && g_costume) {
+    uint8_t packet[SAT_EXEC_ARG_MAX];
+    unsigned bytes=BOOT_ARG_BYTES;
+    const int team=(g_arg[ARG_FLAGS]&(ARG_TEAM|ARG_BALL))==ARG_TEAM;
+    const int survival=((g_arg[ARG_FLAGS]>>2)&3u)==T3_RUN_SURVIVAL;
+    if(team) {
+        __builtin_memcpy(packet+bytes,&g_team_handoff,sizeof g_team_handoff);
+        bytes+=sizeof g_team_handoff;
+    } else if(survival) {
+        __builtin_memcpy(packet+bytes,&g_survival,sizeof g_survival);
+        bytes+=sizeof g_survival;
+        g_arg[ARG_PICK0]|=(uint8_t)(g_costume<<ARG_COSTUME_SHIFT);
+        g_arg[ARG_PICK1]|=(uint8_t)(g_survival_costume<<ARG_COSTUME_SHIFT);
+    } else if((g_arg[ARG_LADDER]&(LADDER_ON|LADDER_CHALLENGE))==LADDER_ON && g_costume) {
         g_arg[ARG_PICK1]|=(uint8_t)(t3_arcade_opponent_costume(g_costume,g_arg[ARG_PICK1])<<ARG_COSTUME_SHIFT);
         g_arg[ARG_PICK0]|=(uint8_t)(g_costume<<ARG_COSTUME_SHIFT);
     }
+    __builtin_memcpy(packet,g_arg,BOOT_ARG_BYTES);
 #if defined(T3_VS_SCREEN)
-    SAT_PANIC_IF_ERROR(sat_vdp2_layer_set_enabled(SAT_VDP2_NBG1,0));
+    if(team)team_vs_overlay();
+    if(!survival || !g_arg[ARG_WINS])SAT_PANIC_IF_ERROR(sat_vdp2_layer_set_enabled(SAT_VDP2_NBG1,0));
     SAT_PANIC_IF_ERROR(t3_vs_screen_present());
     fade(0);
     SAT_PANIC_IF_ERROR(sat_wait_vblank());
-    SAT_PANIC_IF_ERROR(sat_exec_keep_display(g_volume,program,g_arg,sizeof g_arg));
+    SAT_PANIC_IF_ERROR(sat_exec_keep_display(g_volume,program,packet,bytes));
 #else
-    SAT_PANIC_IF_ERROR(sat_exec(g_volume,program,g_arg,sizeof g_arg));
+    SAT_PANIC_IF_ERROR(sat_exec(g_volume,program,packet,bytes));
 #endif
 }
 static void start_fight(void) {start_program("0.BIN");}
@@ -420,7 +424,7 @@ static unsigned be16(const uint8_t* p) {return ((unsigned)p[0]<<8)|p[1];}
 
 static sat_result_t read_text(void) {
     sat_cdfs_file_t file;
-    SAT_TRY(sat_cdfs_lookup(g_volume,"TEXT.BIN",&file));
+    SAT_TRY(t3_menu_lookup("TEXT.BIN",&file));
     if(file.size>sizeof g_text_blob)return SAT_ERR_CAPACITY;
     SAT_TRY(read_file("TEXT.BIN",0,g_text_blob,file.size));
     for(unsigned i=0;i<8;++i)if(g_text_blob[i]!=(uint8_t)"T3TX0001"[i])return SAT_ERR_VERSION;
@@ -1114,7 +1118,11 @@ static void result_flow(void) {
     backdrop_show(1);
     fade(0);
     result_music();
-    if(survival) {__builtin_memcpy(line,"WINS 00",8);digits(line+5,g_arg[5],2);}
+    if(survival) {
+        __builtin_memcpy(line,"WINS 000",9);
+        digits(line+5,g_arg[ARG_WINS],g_arg[ARG_WINS]>=100u?3u:2u);
+        if(g_arg[ARG_WINS]<100u)line[7]=0;
+    }
     else {__builtin_memcpy(line,"TIME 00:00",11);digits(line+5,(seconds/60u)%100u,2);digits(line+8,seconds%60u,2);}
     /* The best results live in the internal backup (run_records.h); a missing or full backup shows this run alone. A
      * Time Attack result is always a completed run: a loss repeats the stage. */
@@ -1187,7 +1195,7 @@ enum { RANK_HEAD_W=352,RANK_HEAD_H=45,RANK_HEAD_COLOURS=60,RANK_HEAD_Y=283,
 enum { RANK_STAGE_NAMES=0x68000,RANK_STAGE_PAGE=0x4000,RANK_STAGE_BANK=3,
        RANK_STAGE_ZOOM=0x28000,               /* 2.5: about 50 degrees across 704 dots, rows and columns alike */
        RANK_STAGE_HORIZON=234,                /* the panorama row at tangent 0 (T3_STAGE_TAN_TOP x 293 rows) */
-       RANK_STAGE_CHUNK=0x8000 };
+       RANK_STAGE_CHUNK=sizeof g_io/SAT_CD_SECTOR_BYTES*SAT_CD_SECTOR_BYTES };
 static sat_result_t rank_stage_load(unsigned usage_total) {
     static const uint8_t cycle[9]={0,1,2,3,4,8,9,10,11};
     const unsigned stage=cycle[usage_total%9u];
@@ -1816,11 +1824,7 @@ static void draw_name(unsigned id,int bg_cx,int plate_y) {
 
 static sat_result_t cache_portraits(void) {
     SAT_TRY(load_names());
-    for(unsigned id=0;id<=SILHOUETTE;++id) {
-        char name[12]={'P','O','R','T',(char)('0'+id/10u),(char)('0'+id%10u),'.','B','I','N',0,0};
-        SAT_TRY(read_file(name,0,g_port_cache[id],PORT_FILE));
-    }
-    return SAT_OK;
+    return read_file("PORTS.BIN",0,g_port_cache,sizeof g_port_cache);
 }
 
 /* The spinning ball of Tekken Ball's type choice (the original turns its 3D ball there): BALLSPIN.BIN holds, per type, a palette and
@@ -1984,13 +1988,22 @@ static void ladder_start(void) {
 }
 
 static int g_select_two;   /* the last selection was two human players */
+static void survival_pick(void) {
+    const uint8_t parity=(uint8_t)(g_survival.frame_parity^((unsigned)sat_field_count()&1u));
+    const t3_survival_pick_t pick=t3_survival_pick(&g_survival,g_arg[ARG_WINS],parity);
+    g_survival.frame_parity=parity;
+    g_arg[ARG_PICK1]=pick.character;
+    g_survival_costume=pick.costume;
+}
+
 static void select_flow(uint8_t picks[2],int ladder,int force) {
     pads_t pads;
     /* SELECT CURSOR HOLD keeps each cursor on its last pick; otherwise it starts on the first character. */
     t3_select_cursor_t cursor[2]={t3_select_find_unlocked(g_options.cursor_hold?picks[0]:0u,g_unlocks.unlocked),
                                   t3_select_find_unlocked(g_options.cursor_hold?picks[1]:0u,g_unlocks.unlocked)};
     /* A ladder is one player's even with a second pad: port 2 joins only as a challenger. */
-    const unsigned run=(g_arg[ARG_FLAGS]>>2)&3u;
+    const unsigned run=force?T3_RUN_ARCADE:(g_arg[ARG_FLAGS]>>2)&3u;
+    const int solo=ladder||force||run==T3_RUN_SURVIVAL;
     int two=0;
     unsigned chosen[2]={0,0},shown[2]={FIGHTERS+1,FIGHTERS+1},rest[2]={0,0},fade_in[2]={0,0};
     /* Tekken Ball: the type choice runs between the player's pick and the end (ball.type is the type shown) */
@@ -2043,8 +2056,8 @@ static void select_flow(uint8_t picks[2],int ladder,int force) {
         } else if(!chosen[0]) {
             cursor[0]=steer(cursor[0],&pads.pad[0]);
             if(pads.pad[0].pressed&START_BUTTONS) {
-                chosen[0]=1;chosen[1]=ladder||force;sfx(SFX_PICK);
-                if(ladder) {
+                chosen[0]=1;chosen[1]=solo;sfx(SFX_PICK);
+                if(ladder||run==T3_RUN_SURVIVAL) {
                     /* The pick's button is the costume (modes.md, character select): C or Z the second,
                      * Y or START the Start costume once unlocked. */
                     const uint16_t pressed=pads.pad[0].pressed;
@@ -2067,7 +2080,7 @@ static void select_flow(uint8_t picks[2],int ladder,int force) {
             if(pads.pad[0].pressed&START_BUTTONS) {chosen[1]=1;sfx(SFX_PICK);}
         }
         /* Until the first pick is made the CPU's side is the empty silhouette; a ladder never shows it. */
-        const int empty1=!two&&(!chosen[0]||ladder||force);
+        const int empty1=!two&&(!chosen[0]||solo);
         for(unsigned side=0;side<2;++side) {
             const unsigned id=(side&&empty1)?SILHOUETTE:t3_select_id(cursor[side]);
             const int bg_x=side?SEL_PORT_RIGHT_X:SEL_PORT_LEFT_X;
@@ -2138,13 +2151,20 @@ static void select_flow(uint8_t picks[2],int ladder,int force) {
     }
     picks[0]=(uint8_t)t3_select_id(cursor[0]);
     picks[1]=(uint8_t)t3_select_id(cursor[1]);
-    if(ladder && !chosen[0])g_costume=0;   /* time ran out: the cursor's character, costume 0 */
+    if(solo && !chosen[0])g_costume=0;   /* time ran out: the cursor's character, costume 0 */
 #if defined(T3_LADDER_SELFTEST_KEY)
     if(ladder) {picks[0]=(uint8_t)(T3_LADDER_SELFTEST_KEY>>2);g_costume=(uint8_t)(T3_LADDER_SELFTEST_KEY&3);}
 #endif
     g_select_two=two;
     if(g_select_ball<3u)g_select_ball=ball.type;   /* Tekken Ball: the type chosen (or shown when time ran out) */
     if(ladder)ladder_start();
+    else if(run==T3_RUN_SURVIVAL) {
+        g_arg[ARG_LADDER]=0;
+        g_arg[ARG_STAGE]=0;
+        g_arg[ARG_CARRY_WINS]=g_arg[ARG_CARRY_WINS+1]=g_arg[ARG_CARRY_PLAYED]=0;
+        t3_survival_start(&g_survival,g_now*2654435761u^((uint32_t)sat_time_frc()<<16));
+        survival_pick();
+    }
     else if(!(g_arg[ARG_LADDER]&LADDER_CHALLENGE))g_arg[ARG_LADDER]=0;   /* a challenger keeps the run */
 #if defined(T3_VS_SCREEN)
     {
@@ -2330,7 +2350,6 @@ static unsigned force_result_draw(const t3_force_handoff_t* run,unsigned shown,u
 static void force_result_flow(const t3_force_handoff_t* run) {
     pads_t pads;
     const unsigned id=run->character<SILHOUETTE?run->character:0u;
-    char name[12]={'P','O','R','T',(char)('0'+id/10u),(char)('0'+id%10u),'.','B','I','N',0,0};
     unsigned before=0,shown=0,counted=0,skip_count=0;
     backdrop_show(0);
 #if defined(T3_FORCE_RESULT_ART)
@@ -2340,7 +2359,7 @@ static void force_result_flow(const t3_force_handoff_t* run) {
 #endif
     load_text_group(2);
     SAT_PANIC_IF_ERROR(load_names());
-    SAT_PANIC_IF_ERROR(read_file(name,0,g_port_cache[id],PORT_FILE));
+    SAT_PANIC_IF_ERROR(read_file("PORTS.BIN",id*PORT_FILE,g_port_cache[id],PORT_FILE));
     force_ramp(((unsigned)g_port_cache[id][0]<<8)|g_port_cache[id][1]);
     SAT_PANIC_IF_ERROR(load_portrait(0,id));
     portrait_palette(0,32);
@@ -2727,7 +2746,10 @@ int main(void) {
     uint32_t arg_bytes=0;
     uint8_t arg[SAT_EXEC_ARG_MAX];
     T3TRACE("MENU STARTED", 0);
-    init_video();
+    int got_arg=sat_exec_arg(arg,sizeof arg,&arg_bytes)==SAT_OK;
+    const int next_survival=got_arg && arg_bytes==BOOT_ARG_BYTES+sizeof g_survival &&
+        arg[ARG_PHASE]==PHASE_SELECT && ((arg[ARG_FLAGS]>>2)&3u)==T3_RUN_SURVIVAL;
+    init_video(next_survival);
 #if defined(T3_COLOR_CHECK)
     dma_probe_run();
 #endif
@@ -2736,13 +2758,28 @@ int main(void) {
 #endif
     T3TRACE("MENU VIDEO OK", 0);
     SAT_PANIC_IF_ERROR(t3_disc_volume(&g_volume));
+    SAT_PANIC_IF_ERROR(t3_menu_cache_directory());
     T3TRACE("MENU DISC OK", 0);
+    if(next_survival) {
+        __builtin_memcpy(g_arg,arg,BOOT_ARG_BYTES);
+        __builtin_memcpy(&g_survival,arg+BOOT_ARG_BYTES,sizeof g_survival);
+        g_costume=g_arg[ARG_PICK0]>>ARG_COSTUME_SHIFT;
+        g_arg[ARG_PICK0]&=ARG_PICK_ID;
+        g_arg[ARG_PICK1]&=ARG_PICK_ID;
+        t3_game_options_unpack(g_arg+ARG_OPTIONS,&g_options);
+        t3_key_config_unpack(g_arg+ARG_KEYS,&g_keys_cfg);
+        survival_pick();
+#if defined(T3_VS_SCREEN)
+        vs_compose(&g_arg[ARG_PICK0],T3_VS_SURVIVAL,g_arg[ARG_WINS]+1u);
+#endif
+        g_arg[ARG_PHASE]=PHASE_FIGHT;
+        start_fight();
+    }
     init_sfx();
     T3TRACE("MENU SFX OK", 0);
     SAT_PANIC_IF_ERROR(read_text());
     load_text_group(0);
     T3TRACE("MENU TEXT OK", 0);
-    int got_arg=sat_exec_arg(arg,sizeof arg,&arg_bytes)==SAT_OK;
     T3TRACE("MENU ARG BYTES",arg_bytes);
     if(got_arg && (arg_bytes==BOOT_ARG_BYTES || arg_bytes==BOOT_ARG_BYTES+sizeof g_team_handoff)) {
         __builtin_memcpy(g_arg,arg,sizeof g_arg);
@@ -2889,7 +2926,6 @@ int main(void) {
         g_arg[4]=(uint8_t)((g_arg[4]&(ARG_DEBUG|ARG_MUSIC_OFF))|ARG_BALL|ARG_BALL_PLAYED|(g_select_two?ARG_VERSUS:0u));
         g_arg[5]=g_arg[6]=g_arg[7]=0;g_arg[ARG_LADDER]=0;
 #if defined(T3_VS_SCREEN)
-        SAT_PANIC_IF_ERROR(cache_portraits());
         vs_compose(&g_arg[1],T3_VS_BALL,1u);   /* TEKKEN BALL: the pre-fight screen the fight program ends */
 #endif
         backdrop_show(0);
@@ -2939,7 +2975,6 @@ int main(void) {
         /* The next ladder fight: straight to the VS screen, as FightMain's sub-state 2. */
         ladder_pick();
 #if defined(T3_VS_SCREEN)
-        SAT_PANIC_IF_ERROR(cache_portraits());
         vs_compose(&g_arg[1],T3_VS_ARCADE,g_arg[ARG_STAGE]+1u);
 #endif
         g_arg[0]=PHASE_FIGHT;

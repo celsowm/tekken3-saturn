@@ -12,8 +12,8 @@ zoom on a 704x448 screen); only the parts that move are VDP1 sprites:
 
   TITLEBG.BIN / SELBG.BIN / TILEBG.BIN   'T3BG0001', u16 width, u16 height (big endian),
                             256 RGB555 words (bit 15 set), width*height bytes.
-  PORT00..21.BIN            glow word + pad word, 116 RGB555 words, 128x208 bytes (126 used), codes 1..116,
-                            0 transparent: one big portrait per fighter id.
+  PORTS.BIN                 glow word + pad word, 92 RGB555 words, 128x208 bytes (126 used), codes 1..92,
+                            0 transparent: 21 fighter portraits in ID order, then the silhouette.
   LOAD.BIN                  original NOW LOADING glyphs, LUT4 with their own palette.
   menu_layout.h             the coordinates the art was composed with.
 """
@@ -485,18 +485,20 @@ def portraits(record, out):
     sheet = Image.new('RGB', (7 * PORT_W, 3 * PORT_H))
     sil = silhouette(tims[21])
     words = [word(0, 0, 0), word(6, 6, 8)] + [0] * (PORT_COLOURS - 2)
-    (out / 'PORT21.BIN').write_bytes(struct.pack('>2H', word(255, 255, 255), 0) +
+    empty = (struct.pack('>2H', word(255, 255, 255), 0) +
         struct.pack(f'>{PORT_COLOURS}H', *words) +
         np.pad(sil, ((0, 0), (0, PORT_STRIDE - PORT_W))).tobytes())
+    records = []
     for ident in range(21):
         image = portrait(tims[ident])
         idx, words = quantise(image, PORT_COLOURS, True)
-        (out / f'PORT{ident:02}.BIN').write_bytes(struct.pack('>2H', glow_colour(image), 0) +
-                                                  struct.pack(f'>{PORT_COLOURS}H', *words) +
-                                                  np.pad(idx, ((0, 0), (0, PORT_STRIDE - PORT_W))).tobytes())
+        records.append(struct.pack('>2H', glow_colour(image), 0) +
+                       struct.pack(f'>{PORT_COLOURS}H', *words) +
+                       np.pad(idx, ((0, 0), (0, PORT_STRIDE - PORT_W))).tobytes())
         flat = Image.new('RGB', image.size, (30, 0, 30))
         flat.paste(image.convert('RGB'), (0, 0), image.getchannel('A'))
         sheet.paste(flat, ((ident % 7) * PORT_W, (ident // 7) * PORT_H))
+    (out / 'PORTS.BIN').write_bytes(b''.join(records) + empty)
     sheet.save(out / 'portraits.png')
 
 

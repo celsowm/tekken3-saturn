@@ -22,7 +22,7 @@ OPTION MODE page, the first row.
 | Item | Effect |
 |---|---|
 | DIFFICULTY LEVEL | The CPU's AI group (`t3_move_probe_set_cpu`) in arcade, survival, time attack and Team Battle. Tekken Ball and practice keep their own. |
-| FIGHT COUNT | Rounds to win (`to_win`), and the most rounds `2·to_win − 1`. Team Battle keeps its one-round bouts. |
+| FIGHT COUNT | Rounds to win (`to_win`), and the most rounds `2·to_win − 1`. Survival and Team Battle use one round per bout regardless of this setting. |
 | ROUND TIME | The round's timer, `(option + 2) · 600` frames (the HUD shows it). |
 | ROUND TIME INFINITY | The timer stops (`timer_stopped`) and the HUD shows the infinity mark, as Tekken Ball's. |
 | GUARD DAMAGE | Chip damage on a guarded hit (`chip_enabled`, as `0x800AFF20`). |

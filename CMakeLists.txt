@@ -1994,13 +1994,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         set(_t3_menu_files "${_t3_menu_gen}/TITLEBG.BIN" "${_t3_menu_gen}/SELBG.BIN" "${_t3_menu_gen}/TILEBG.BIN" "${_t3_menu_gen}/NAMES.BIN" "${_t3_menu_gen}/TEXT.BIN"
             "${_t3_menu_gen}/menu_layout.h" "${_t3_menu_gen}/menu_text.h" "${_t3_menu_gen}/LOAD.BIN"
             "${_t3_menu_gen}/FACES.BIN")
-        foreach(_i RANGE 0 21)
-            string(LENGTH "${_i}" _len)
-            if(_len EQUAL 1)
-                set(_i "0${_i}")
-            endif()
-            list(APPEND _t3_menu_files "${_t3_menu_gen}/PORT${_i}.BIN")
-        endforeach()
+        list(APPEND _t3_menu_files "${_t3_menu_gen}/PORTS.BIN")
         add_custom_command(OUTPUT ${_t3_menu_files}
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/pack_menu_art.py"
                 --exe "${T3_LOCAL_HUD_EXE}" --title "${T3_LOCAL_TITLE_OVERLAY}"
@@ -2322,7 +2316,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
         endif()
 
         add_executable(tekken3_menu src/saturn/menu_main.c src/saturn/disc.c src/saturn/roster_names.c
-            src/saturn/team_met_save.c src/game/team_fill.c src/game/team_battle.c src/game/select_grid.c src/game/arcade_ladder.c src/game/unlocks.c src/saturn/unlock_save.c src/saturn/options_save.c src/saturn/keys_save.c src/saturn/backup_copy.c src/game/game_options.c src/game/key_config.c src/game/run_records.c src/game/name_entry.c src/saturn/run_save.c "${_t3_menu_gen}/menu_layout.h")
+            src/saturn/team_met_save.c src/game/team_fill.c src/game/team_battle.c src/game/select_grid.c src/game/run_rules.c src/game/arcade_ladder.c src/game/unlocks.c src/saturn/unlock_save.c src/saturn/options_save.c src/saturn/keys_save.c src/saturn/backup_copy.c src/game/game_options.c src/game/key_config.c src/game/run_records.c src/game/name_entry.c src/saturn/run_save.c "${_t3_menu_gen}/menu_layout.h")
         if(_t3_ranking_art)
             target_compile_definitions(tekken3_menu PRIVATE T3_RANKING_ART=1)
         endif()

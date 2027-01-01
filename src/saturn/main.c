@@ -1146,7 +1146,7 @@ static void apply_rules(void) {}   /* Tekken Ball's rules are its own; the optio
 static int timer_infinite(void) {return options_apply() && t3_game_options_infinite(&g_options);}
 static void apply_rules(void) {
     if(!options_apply()) {t3_move_probe_set_rules(2u,0u,0,0);return;}
-    t3_move_probe_set_rules(t3_game_options_rounds(&g_options),t3_game_options_round_frames(&g_options),
+    t3_move_probe_set_rules(g_run_mode==T3_RUN_SURVIVAL?1u:t3_game_options_rounds(&g_options),t3_game_options_round_frames(&g_options),
                             timer_infinite(),g_options.guard_damage);
 }
 #endif
@@ -1337,6 +1337,9 @@ static int command_view_line(void* context,unsigned column,unsigned index,const 
 }
 #endif
 
+/* The menu owns the opponent history. Forward it with the next Survival fight. */
+static t3_survival_t g_survival;
+_Static_assert(BOOT_ARG_BYTES+sizeof(t3_survival_t)<=SAT_EXEC_ARG_MAX,"Survival state fits the sat_exec argument");
 static void restart_program(uint8_t phase) {
     sat_cdfs_volume_t* volume;
     uint8_t arg[BOOT_ARG_BYTES]={phase,(uint8_t)(g_picks[0]|g_costumes[0]<<ARG_COSTUME_SHIFT),
@@ -1365,13 +1368,17 @@ static void restart_program(uint8_t phase) {
     if((phase==PHASE_TITLE || phase==PHASE_ENDING) && sat_cdfs_lookup(volume,"INTRO.BIN",&intro)==SAT_OK)
         program="INTRO.BIN";
 #endif
+    uint8_t packet[SAT_EXEC_ARG_MAX];
+    unsigned bytes=BOOT_ARG_BYTES;
+    __builtin_memcpy(packet,arg,BOOT_ARG_BYTES);
     if((g_menu_flags&(ARG_TEAM|ARG_BALL))==ARG_TEAM) {
-        uint8_t packet[BOOT_ARG_BYTES+sizeof g_team_handoff];
-        __builtin_memcpy(packet,arg,BOOT_ARG_BYTES);
-        __builtin_memcpy(packet+BOOT_ARG_BYTES,&g_team_handoff,sizeof g_team_handoff);
-        SAT_PANIC_IF_ERROR(sat_exec(volume,program,packet,sizeof packet));
+        __builtin_memcpy(packet+bytes,&g_team_handoff,sizeof g_team_handoff);
+        bytes+=sizeof g_team_handoff;
+    } else if(phase==PHASE_SELECT && g_run_mode==T3_RUN_SURVIVAL) {
+        __builtin_memcpy(packet+bytes,&g_survival,sizeof g_survival);
+        bytes+=sizeof g_survival;
     }
-    SAT_PANIC_IF_ERROR(sat_exec(volume,program,arg,sizeof arg));
+    SAT_PANIC_IF_ERROR(sat_exec(volume,program,packet,bytes));
 }
 
 /* A team bout ends after one round. Relaunching the fight program loads the
@@ -1515,7 +1522,9 @@ static void enter_fight_phase(void) {
     t3_key_config_default(&g_key_layout);
     const uint8_t* arg=g_boot_arg;
     const uint32_t arg_bytes=boot_arg()?g_boot_arg_bytes:0u;
-    const int restarted=arg_bytes==BOOT_ARG_BYTES || arg_bytes==BOOT_ARG_BYTES+sizeof g_team_handoff;
+    const int survival=arg_bytes==BOOT_ARG_BYTES+sizeof g_survival && ((arg[ARG_FLAGS]>>2)&3u)==T3_RUN_SURVIVAL;
+    const int restarted=arg_bytes==BOOT_ARG_BYTES || arg_bytes==BOOT_ARG_BYTES+sizeof g_team_handoff || survival;
+    if(survival)__builtin_memcpy(&g_survival,arg+BOOT_ARG_BYTES,sizeof g_survival);
     if(restarted) {
         g_picks[0]=arg[1]&ARG_PICK_ID;g_picks[1]=arg[2]&ARG_PICK_ID;g_arcade_stage=arg[3];
         g_costumes[0]=(uint8_t)(arg[1]>>ARG_COSTUME_SHIFT);g_costumes[1]=(uint8_t)(arg[2]>>ARG_COSTUME_SHIFT);g_show_profiler=arg[4]&1u;T3_READ_PRACTICE(arg[4]);
@@ -1634,12 +1643,12 @@ static sat_result_t load_fight_stage(void) {
     static const uint8_t home_stage[]=T3_ROSTER_STAGES;
 #if defined(T3_BALL_PROGRAM)
     (void)home_stage;
-    return t3_stage_vdp2_load(19u,0);   /* the court (stage 19, STG19.BIN) */
+    return t3_stage_vdp2_load(19u,0,g_faces,sizeof g_faces);   /* the court (stage 19, STG19.BIN) */
 #else
-    return t3_stage_vdp2_load(home_stage[g_picks[t3_stage_side(g_demo)]],t3_stage_true_ogre(g_picks));
+    return t3_stage_vdp2_load(home_stage[g_picks[t3_stage_side(g_demo)]],t3_stage_true_ogre(g_picks),g_faces,sizeof g_faces);
 #endif
 #else
-    return t3_stage_vdp2_load(0u,0);
+    return t3_stage_vdp2_load(0u,0,g_faces,sizeof g_faces);
 #endif
 }
 #endif
@@ -2223,7 +2232,7 @@ static void draw_hud(void) {
                 SAT_PANIC_IF_ERROR(t3_original_hud_team(side,g_team_handoff.index[side],g_team_handoff.size[side]));
         } else
 #endif
-        for(unsigned mark=0;mark<2;++mark) {
+        for(unsigned mark=0;mark<(g_run_mode==T3_RUN_SURVIVAL?1u:2u);++mark) {
             SAT_PANIC_IF_ERROR(t3_original_hud_mark(0,game->wins[0]>mark,t3_original_hud_x(151-14*(int)mark),25));
             SAT_PANIC_IF_ERROR(t3_original_hud_mark(1,game->wins[1]>mark,t3_original_hud_x(202+14*(int)mark),25));
         }
@@ -2286,7 +2295,8 @@ static void draw_hud(void) {
     else if(round_active && round_state==0) {
         /* hud.md: the round name from the intro's start, READY? from frame 106 (46 after round 1). */
         if(intro_frame<(round_number==1?106:46)) {
-            if(final_round)SAT_PANIC_IF_ERROR(sat_hud_text_centered(&g_hud,"FINAL ROUND",W/2,70));
+            if(g_run_mode==T3_RUN_SURVIVAL)SAT_PANIC_IF_ERROR(sat_hud_text_centered(&g_hud,"SURVIVAL BATTLE",W/2,70));
+            else if(final_round)SAT_PANIC_IF_ERROR(sat_hud_text_centered(&g_hud,"FINAL ROUND",W/2,70));
             else SAT_PANIC_IF_ERROR(sat_hud_value(&g_hud,"ROUND ",(uint32_t)round_number,W/2-36,70));
         } else SAT_PANIC_IF_ERROR(sat_hud_text_centered(&g_hud,"READY?",W/2,85));
     } else if(round_active && round_state==1 && round_number==1 && intro_frame<45 && !game->round_done) {
@@ -2308,6 +2318,7 @@ static void draw_hud(void) {
         .replay_request=replay_request,.human_mask=human_mask,.winner=game->winner,
         .frame_counter=(uint32_t)frame_counter,.replay_mode=replay_entry,.practice=g_practice,
         .ball_wait=(uint8_t)(ball_round&1),
+        .survival=g_run_mode==T3_RUN_SURVIVAL,
         .team=(uint8_t)((g_menu_flags&(ARG_TEAM|ARG_BALL))==ARG_TEAM),
 #if defined(T3_FIGHTER_PACKS)
         .winner_name=t3_fighter_pack(game->winner==0?0u:1u)->name};
@@ -3041,7 +3052,7 @@ int main(void) {
 #if defined(T3_VDP2_FLOOR) && !defined(T3_VS_SCREEN)
     loading_frame(BOOT_POSES, "STAGE");
     SAT_PANIC_IF_ERROR(load_fight_stage());
-    SAT_PANIC_IF_ERROR(t3_stage_vdp2_init());
+    SAT_PANIC_IF_ERROR(t3_stage_vdp2_init(g_faces,sizeof g_faces));
 #endif
 #if defined(T3_ORIGINAL_HUD)
     SAT_PANIC_IF_ERROR(t3_original_hud_init(g_faces,sizeof g_faces));
@@ -3078,7 +3089,7 @@ int main(void) {
     /* The stage takes over the layer and the palette bank once the screen has ended. */
     if(g_vs_resumed)SAT_PANIC_IF_ERROR(t3_vs_screen_finish());
 #if defined(T3_VDP2_FLOOR)
-    SAT_PANIC_IF_ERROR(t3_stage_vdp2_init());
+    SAT_PANIC_IF_ERROR(t3_stage_vdp2_init(g_faces,sizeof g_faces));
 #endif
 #endif
 #if defined(T3_KERNEL_VERIFY_FUZZ)
@@ -3346,7 +3357,12 @@ int main(void) {
 #else
         const int ball_reset=0;
 #endif
-        if (((pad0.pressed & SAT_PAD_START) || practice_again || ball_reset)
+#if defined(T3_FIGHTER_PACKS) && !defined(T3_BOOT_FIGHTER_0)
+        const int survival_done=g_run_mode==T3_RUN_SURVIVAL && g_game.match_done && t3_move_probe_round_value(1)==9;
+#else
+        const int survival_done=0;
+#endif
+        if (((pad0.pressed & SAT_PAD_START) || practice_again || ball_reset || survival_done)
 #if defined(T3_FIGHTER_PACKS) && !defined(T3_BOOT_FIGHTER_0)
             && !((g_menu_flags&(ARG_TEAM|ARG_BALL))==ARG_TEAM && g_game.match_done)
 #endif
@@ -3361,7 +3377,9 @@ int main(void) {
 #if defined(T3_FIGHTER_PACKS) && !defined(T3_BOOT_FIGHTER_0)
             /* A finished match goes back to the select screen. */
             if(g_game.match_done && !g_practice && g_run_mode) {
-                g_run_seconds=(uint16_t)(g_run_seconds+(sat_field_count()-g_run_mark)/60u);
+                const uint32_t now=sat_field_count();
+                g_run_seconds=(uint16_t)(g_run_seconds+(now-g_run_mark)/60u);
+                if(g_run_mode==T3_RUN_SURVIVAL)g_survival.frame_parity^=(uint8_t)(now&1u);
                 const t3_run_step_t step=t3_run_after_match(g_run_mode,g_game.winner==0,g_wins);
                 g_wins=step.wins;
                 restart_program(step.finished?PHASE_RESULT:PHASE_SELECT);

@@ -515,12 +515,15 @@ static uint32_t head_word(unsigned word) {
     return ((uint32_t)g_load_words[2*word]<<16)|g_load_words[2*word+1];
 }
 
-/* Streams one section of the file to VDP2 VRAM through the upper half of g_load_words. */
-static sat_result_t stream_to_vram(uint32_t at,uint32_t bytes,uint32_t address) {
-    uint16_t* const chunk=g_load_words+CHUNK_BYTES/2;
+/* The fight lends its face store during boot. Read whole sectors into it
+ * before uploading, keeping the stage head separate until init. */
+static sat_result_t stream_to_vram(uint32_t at,uint32_t bytes,uint32_t address,void* scratch,uint32_t capacity) {
+    uint16_t* const chunk=scratch;
+    capacity-=capacity%SAT_CD_SECTOR_BYTES;
+    if(!capacity)return SAT_ERR_CAPACITY;
     for(uint32_t done=0;done<bytes;) {
         uint32_t part=bytes-done;
-        if(part>CHUNK_BYTES)part=CHUNK_BYTES;
+        if(part>capacity)part=capacity;
         g_t3_stage_boot_step=11;
         SAT_TRY(read_part(&g_file,at+done,chunk,part));
         g_t3_stage_boot_step=12;
@@ -538,15 +541,16 @@ _Static_assert(T3_STAGE_PANO_COLUMNS/8u*4u*(T3_STAGE_PANO_ROWS/8u)==T3_STAGE_NAM
 /* The cell names go to bank B1 in t3_stage_vdp2_init, once the VS screen has let go of bank B:
  * the pages are cleared (the rows below the picture, and the wrap above it, are the transparent
  * character), then each row of 256 names is cut into its four 64-name page rows. */
-static sat_result_t load_names(void) {
-    uint16_t* const chunk=g_load_words+CHUNK_BYTES/2;
+static sat_result_t load_names(void* scratch,uint32_t capacity) {
+    uint16_t* const chunk=scratch;
     __builtin_memset(chunk,0,CHUNK_BYTES);
     for(uint32_t at=0;at<4u*PAGE_BYTES;at+=CHUNK_BYTES)
         SAT_TRY(sat_vdp2_vram_write_words((NAME_PAGES+at)/2,chunk,CHUNK_BYTES/2));
-    enum { ROWS_PER_CHUNK=CHUNK_BYTES/NAME_ROW_BYTES, CELL_ROWS=T3_STAGE_PANO_ROWS/8 };
-    for(unsigned row=0;row<CELL_ROWS;row+=ROWS_PER_CHUNK) {
+    enum { CELL_ROWS=T3_STAGE_PANO_ROWS/8 };
+    const unsigned rows_per_chunk=capacity/NAME_ROW_BYTES;
+    for(unsigned row=0;row<CELL_ROWS;row+=rows_per_chunk) {
         unsigned count=CELL_ROWS-row;
-        if(count>ROWS_PER_CHUNK)count=ROWS_PER_CHUNK;
+        if(count>rows_per_chunk)count=rows_per_chunk;
         SAT_TRY(read_part(&g_file,T3_STAGE_NAMES_AT+row*NAME_ROW_BYTES,chunk,count*NAME_ROW_BYTES));
         for(unsigned r=0;r<count;++r)
             for(unsigned page=0;page<4u;++page)
@@ -560,7 +564,7 @@ static sat_result_t load_names(void) {
 /* The head stays in g_load_words for t3_stage_vdp2_init, and the picture goes
  * straight to VDP2 bank A. In a True Ogre fight there is no panorama: its
  * colours stay black, and the floor takes the spotlight's brightness. */
-sat_result_t t3_stage_vdp2_load(unsigned stage,int true_ogre) {
+sat_result_t t3_stage_vdp2_load(unsigned stage,int true_ogre,void* scratch,uint32_t capacity) {
     sat_result_t st;
     char name[]="STG00.BIN";
     name[3]=(char)('0'+stage/10u);name[4]=(char)('0'+stage%10u);
@@ -598,9 +602,9 @@ sat_result_t t3_stage_vdp2_load(unsigned stage,int true_ogre) {
     /* The stage tables use the space after the uploaded picture. The strip
      * samples a separate transparent row when the camera looks beyond it. */
 #if !defined(T3_BALL_PROGRAM)
-    if(chars)return stream_to_vram(T3_STAGE_CHARS_AT,chars*32u,0);
+    if(chars)return stream_to_vram(T3_STAGE_CHARS_AT,chars*32u,0,scratch,capacity);
 #endif
-    SAT_TRY(stream_to_vram(T3_STAGE_PICTURE_AT,T3_STAGE_PICTURE_BYTES,0));
+    SAT_TRY(stream_to_vram(T3_STAGE_PICTURE_AT,T3_STAGE_PICTURE_BYTES,0,scratch,capacity));
     if(g_strip) {
         uint16_t* const blank=g_load_words+CHUNK_BYTES/2;
         __builtin_memset(blank,0,T3_STAGE_COLUMNS);
@@ -612,7 +616,8 @@ sat_result_t t3_stage_vdp2_load(unsigned stage,int true_ogre) {
 uint16_t t3_stage_vdp2_shadow(void) {return g_shadow;}
 uint16_t t3_stage_vdp2_back(void) {return g_back;}
 
-sat_result_t t3_stage_vdp2_init(void) {
+sat_result_t t3_stage_vdp2_init(void* scratch,uint32_t capacity) {
+    if(capacity<CHUNK_BYTES)return SAT_ERR_CAPACITY;
     sat_result_t st;
     uint16_t* const floor_palette=g_load_words+T3_STAGE_FLOOR_PALETTE_AT/2;
     for(unsigned i=0;g_floor_level!=128u && i<256u;++i) {
@@ -626,12 +631,12 @@ sat_result_t t3_stage_vdp2_init(void) {
     if((st=sat_vdp2_back_color_set(g_back))!=SAT_OK)return st;
     /* Bank B belongs to the VS screen until now, so the floor is read here. */
     g_t3_stage_boot_step=7;
-    if((st=stream_to_vram(T3_STAGE_FLOOR_AT,T3_STAGE_FLOOR_BYTES,FLOOR_BITMAP))!=SAT_OK)return st;
+    if((st=stream_to_vram(T3_STAGE_FLOOR_AT,T3_STAGE_FLOOR_BYTES,FLOOR_BITMAP,scratch,capacity))!=SAT_OK)return st;
     sat_vdp2_layer_config_t background;
     sat_vdp2_layer_config_default(SAT_VDP2_NBG0,&background);
 #if !defined(T3_BALL_PROGRAM)
     if(!g_strip) {
-        if((st=load_names())!=SAT_OK)return st;
+        if((st=load_names(scratch,capacity))!=SAT_OK)return st;
         background.pattern_name_words=2; background.plane_pages_x=2;
         background.color_mode=SAT_VDP2_COLOR_MODE_16;
         background.char_bank_mask=SAT_VDP2_BANK_A0|SAT_VDP2_BANK_A1;

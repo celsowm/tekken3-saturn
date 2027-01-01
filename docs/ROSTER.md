@@ -28,8 +28,8 @@ uses bank 9.
   (`TITLEBG.BIN`, `SELBG.BIN`) shown at 2x width, baked by
   `scripts/pack_menu_art.py` from the original title and select overlays (logo,
   frame, face grid). Only what moves is VDP1: text, cursors, glow and the two
-  126x208 portraits (`PORTnn.BIN`, 116 colours each, streamed from the disc as
-  the cursor rests). Hi-res VDP1 draws codes of one 256-colour CRAM bank, so
+  126x208 portraits (92 colours each, cached together from `PORTS.BIN` before
+  the select music starts). Hi-res VDP1 draws codes of one 256-colour CRAM bank, so
   codes are split: cursors 1-7, portrait slots 8-99 and 100-191 (92 colours each), glow
   192-203, bars 204-206, text palettes at 16.. (title) or 208/224/240 (select). The title follows `modes.md`: NAMCO PRESENTS, white flash, fade in
   from white and 300 frames with the blinking prompt. START opens the mode list. The
@@ -70,17 +70,30 @@ uses bank 9.
   Player Select and Reset. The mode has a standing or configurable dummy,
   attack data, command lists and combo replay. See the
   [Practice controls and verification](PRACTICE_MODE.md).
-- **Survival and Time Attack.** Both are runs over the same select. Survival
-  raises the CPU level with the wins (middle of the ranges in `modes.md`, level 0
-  on every tenth win) and ends at the first loss; Time Attack is ten wins on the
-  arcade ladder, a loss repeats the stage. Either ends on a result screen (wins,
-  or the time) in `MENU.BIN`. The wins and seconds travel in bytes 5-7 of the
-  boot argument; bits 2-3 of byte 4 hold the run. Health does not carry over and
-  no record table is kept. The rules are `src/game/run_rules.c`, host-tested
-  (`survival_time_attack_rules`: levels, survival ends at a loss, time attack at
-  the tenth win). On Ymir: the result screen, and a survival loss back to the
-  title; a tenth win itself was not played. A second connected pad leaves P1
-  in control of both selection slots and the opponent under CPU control.
+- **Survival.** Pick one fighter. Each bout lasts one round, regardless of
+  FIGHT COUNT. A win advances directly to the next VS screen with the same
+  player and a new CPU opponent. The draw in `src/game/run_rules.c` follows
+  `modes.md` and FUN_800B2B98. It starts with the original ten, expands after
+  seven wins and adds Ogre and True Ogre after 17. It excludes the last four
+  opponents and favours the least encountered fighters. From 20 wins the
+  draw includes fighters up to four encounters above the minimum. The menu
+  passes the history and random seed through `sat_exec`. The opponent's
+  costume follows the frame counter's parity; the win counter and encounter
+  counts saturate at 255. Each fight starts with full health. The first loss
+  ends the run. Press START on the result
+  screen to reach the ranking. A top-ten finish opens name entry, where
+  entering GON unlocks Gon. One win qualifies on a fresh save.
+- **Time Attack.** Ten wins end the run. A loss repeats the stage. The wins
+  and seconds travel in bytes 5–7 of the boot argument and bits 2–3 of byte 4
+  identify the run. Both modes use the records in `src/game/run_records.c`.
+- **Loading.** The menu caches the ISO directory and reads all 22 portraits
+  together. Between Survival fights it skips the select assets and composes
+  the VS screen directly. Fights use the face buffer for larger stage reads
+  before rendering. The ranking uses the menu's bitmap buffer for the same
+  purpose. On Ymir the first visible Survival grid moved from between fields
+  1800 and 2200 to between 1350 and 1450 with the same selection at field 1100.
+  The control used the mixed-mode disc and the comparison used the data track.
+  These timings are specific to Ymir.
 - **Phase 0 spike.** `tests/spike_hires_menu.c` (`-DT3_HIRES_SPIKE=ON`, built after
   the menus, though the plan wanted it first) checks the approach on its own: a
   352-wide VDP2 bitmap shown 2x wide, a VDP1 8-bit sprite and text over it, and a
@@ -98,9 +111,10 @@ uses bank 9.
 
 ## Menu and controller verification
 
-The headless Ymir replays entered Time Attack and Survival with both ports
-connected. P1 selected both fighters in each run, and the fights used the CPU
-on side two. A separate VS replay let each pad pick its fighter and reached a
+The headless Ymir replays entered Time Attack with both ports connected. P1
+selected both fighters and the CPU took side two. In Survival, Paul beat
+Xiaoyu in one round, advanced automatically to Nina, then lost and reached
+the result with one win and a new record. A separate VS replay let each pad pick its fighter and reached a
 match with both sides under pad control. With port 2 disconnected, selecting
 the dim VS row leaves the mode menu in place. Team Battle was enabled later;
 its one- and two-controller checks are in [Team Battle verification](TEAM_BATTLE_RESULTS.md).
