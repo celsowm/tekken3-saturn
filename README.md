@@ -8,7 +8,7 @@ An **unofficial Sega Saturn port project for Tekken 3**, using the readable impl
 
 ## Upstream research submodule
 
-The blue folder **[`third_party/Tekken3Remake`](third_party/Tekken3Remake)** is a pinned Git submodule, following the same layout idea as [wipeout-recomp](https://github.com/alexbeavs-ps1-ports/wipeout-recomp). It points to [n0madic/Tekken3Remake](https://github.com/n0madic/Tekken3Remake), rather than copying another project's Git history or source into this repository.
+The blue folder **[`third_party/Tekken3Remake`](third_party/Tekken3Remake)** is a pinned Git submodule, following the same layout idea as [wipeout-recomp](https://github.com/alexbeavs-ps1-ports/wipeout-recomp). It fetches from [a fork](https://github.com/celsowm/Tekken3Remake) of [n0madic/Tekken3Remake](https://github.com/n0madic/Tekken3Remake), which carries one extra commit with fixes to the research tools, rather than copying another project's Git history or source into this repository.
 
 ```sh
 git clone --recurse-submodules https://github.com/celsowm/tekken3-saturn.git
